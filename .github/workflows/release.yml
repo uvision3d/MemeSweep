@@ -1,11 +1,12 @@
-# Baut bei jedem Versions-Tag (v*) die Release-APK und veröffentlicht sie als GitHub-Release.
+# Baut die Release-APK und veröffentlicht sie als GitHub-Release (inkl. Tag v<versionName>).
 # Die App findet das Release über ihren Update-Check und bietet es zum Installieren an.
-# Release-Notizen = Nachricht des annotierten Tags (git tag -a v0.6.0 -m "…").
+#
+# Start: GitHub → Actions → "Release" → "Run workflow" (geht auch in der GitHub-App).
+# Version = versionName aus app/build.gradle.kts, Notizen = RELEASE_NOTES.md.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,14 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tag-Nachricht holen
-        run: git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
-
-      - name: Version prüfen
+      - name: Version lesen
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu versionName $version in app/build.gradle.kts"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::Release v$version gibt es schon – erst versionCode/versionName erhöhen."
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -44,7 +44,7 @@ jobs:
         run: |
           apk="MemeSweep-${VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
-          git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)' > notes.md
-          gh release create "$GITHUB_REF_NAME" "$apk" \
+          gh release create "v${VERSION}" "$apk" \
             --title "MemeSweep ${VERSION}" \
-            --notes-file notes.md
+            --notes-file RELEASE_NOTES.md \
+            --target "$GITHUB_SHA"

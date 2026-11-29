@@ -39,9 +39,16 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".update.InstallResultReceiver"
-            android:exported="false" />
+        <!-- Gibt die heruntergeladene Update-APK an den System-Installer weiter -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- WorkManager-Dienst für ScanWorker.setForeground(): Typ deklarieren (Pflicht ab Android 14) -->
         <service

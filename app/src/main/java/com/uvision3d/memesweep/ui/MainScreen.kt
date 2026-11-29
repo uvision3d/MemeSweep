@@ -99,6 +99,20 @@ fun MainScreen(vm: ScanViewModel) {
         }
     }
 
+    // Update-Installer aus der sichtbaren Activity öffnen (zuverlässiger als aus dem Hintergrund).
+    val context = LocalContext.current
+    val installIntent by vm.installIntent.collectAsStateWithLifecycle()
+    LaunchedEffect(installIntent) {
+        installIntent?.let {
+            try {
+                context.startActivity(it)
+                vm.installLaunched()
+            } catch (e: Exception) {
+                vm.installLaunchFailed(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
     // Nach dem Installer-Dialog zurück in der App → Update-Status (inkl. evtl. Fehler) neu laden.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (update !is UpdateState.Downloading) vm.checkForUpdate(manual = false)

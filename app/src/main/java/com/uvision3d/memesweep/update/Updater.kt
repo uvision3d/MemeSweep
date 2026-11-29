@@ -1,12 +1,8 @@
 package com.uvision3d.memesweep.update
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
-import android.os.Build
-import android.widget.Toast
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -25,7 +21,7 @@ data class Release(
  * Selbst-Update über GitHub-Releases (öffentliches Repo, kein Token nötig):
  * 1. neuestes Release abfragen und mit der installierten Version vergleichen
  * 2. APK-Asset herunterladen
- * 3. per PackageInstaller installieren – Android fragt einmal "Aktualisieren?"
+ * 3. im normalen Android-Installer öffnen – Android fragt einmal "Aktualisieren?"
  * Gleiche Signatur + höhere versionCode → Daten bleiben erhalten.
  */
 class Updater(private val context: Context) {
@@ -96,34 +92,17 @@ class Updater(private val context: Context) {
     /** Darf die App Updates installieren? (Einstellung "Unbekannte Apps installieren") */
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    /** Übergibt die APK an den System-Installer. Die Bestätigung läuft über [InstallResultReceiver]. */
-    fun install(apk: File) {
-        val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(context.packageName)
-            // Immer mit Bestätigungsdialog: Eine *stille* Selbst-Aktualisierung (USER_ACTION_NOT_REQUIRED)
-            // brechen manche Hersteller-ROMs mit INSTALL_FAILED_ABORTED ab – sobald die App ihr eigener
-            // "Installer" ist (also ab dem zweiten Update übers Update-Menü). Das war der Bug in ≤ 0.7.0.
-            if (Build.VERSION.SDK_INT >= 31) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            }
-        }
-        val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            apk.inputStream().use { input ->
-                session.openWrite("memesweep.apk", 0, apk.length()).use { out ->
-                    input.copyTo(out)
-                    session.fsync(out)
-                }
-            }
-            val callback = PendingIntent.getBroadcast(
-                context,
-                sessionId,
-                Intent(context, InstallResultReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            session.commit(callback.intentSender)
-        }
+    /**
+     * Intent, der die heruntergeladene APK im normalen Android-Installer öffnet ("Aktualisieren?").
+     * Muss aus der sichtbaren Activity gestartet werden – das ist der robusteste Weg: kein Start aus
+     * dem Hintergrund (den One UI still blockieren kann) und keine "stille" Selbst-Aktualisierung
+     * (die manche ROMs mit INSTALL_FAILED_ABORTED abbrechen).
+     */
+    fun installIntent(apk: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     companion object {
@@ -154,37 +133,6 @@ class Updater(private val context: Context) {
                 if (x != y) return x > y
             }
             return false
-        }
-    }
-}
-
-/** Empfängt das Ergebnis vom System-Installer und zeigt bei Bedarf den Bestätigungs-Dialog. */
-class InstallResultReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val confirm = if (Build.VERSION.SDK_INT >= 33) {
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                }
-                confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }
-            PackageInstaller.STATUS_SUCCESS -> Updater.clearLastError(context)
-            PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                // Meist: Bestätigungsdialog mit "Abbrechen" geschlossen – kann aber auch vom System kommen.
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                Updater.saveLastError(
-                    context,
-                    "Abgebrochen" + (msg?.let { ": $it" } ?: "") + " – tippe nochmal auf „Jetzt updaten“.",
-                )
-            }
-            else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Fehler $status"
-                Updater.saveLastError(context, msg)
-                Toast.makeText(context, "Update fehlgeschlagen – Details in der Update-Karte", Toast.LENGTH_LONG).show()
-            }
         }
     }
 }

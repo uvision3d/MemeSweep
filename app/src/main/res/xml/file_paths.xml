@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Für den Update-Installer: heruntergeladene APKs liegen im Cache unter updates/ -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

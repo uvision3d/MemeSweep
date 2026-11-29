@@ -13,12 +13,24 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.uvision3d.memesweep.UpdateState
+
+/** Notausgang: Release-Seite im Browser öffnen und die APK von Hand installieren. */
+@Composable
+private fun BrowserFallback() {
+    val context = LocalContext.current
+    TextButton(onClick = {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/uvision3d/memesweep/releases/latest"))
+        )
+    }) { Text("🌐 Klappt nicht? Im Browser laden") }
+}
 
 @Composable
 fun UpdateCard(state: UpdateState, installed: String, onInstall: () -> Unit) {
@@ -55,6 +67,16 @@ fun UpdateCard(state: UpdateState, installed: String, onInstall: () -> Unit) {
                     )
                     Text("${(state.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
                 }
+                is UpdateState.Ready -> {
+                    Text("📦 v${state.release.version} ist bereit", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Im Android-Dialog auf „Aktualisieren“ tippen. Kein Dialog gekommen oder weggedrückt? " +
+                            "Einfach nochmal tippen.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(onClick = onInstall, modifier = Modifier.padding(top = 8.dp)) { Text("Installieren") }
+                    BrowserFallback()
+                }
                 is UpdateState.NeedsPermission -> {
                     Text("🔐 Einmal erlauben", style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -79,6 +101,7 @@ fun UpdateCard(state: UpdateState, installed: String, onInstall: () -> Unit) {
                     if (state.release != null) {
                         Button(onClick = onInstall, modifier = Modifier.padding(top = 8.dp)) { Text("Nochmal versuchen") }
                     }
+                    BrowserFallback()
                 }
                 UpdateState.None -> Unit
             }

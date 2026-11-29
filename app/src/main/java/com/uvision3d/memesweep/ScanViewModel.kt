@@ -57,6 +57,8 @@ sealed interface UpdateState {
     data object None : UpdateState
     data class Available(val release: Release) : UpdateState
     data class Downloading(val release: Release, val progress: Float) : UpdateState
+    /** Heruntergeladen – der Installer-Dialog wird geöffnet (oder kann erneut geöffnet werden). */
+    data class Ready(val release: Release, val apk: java.io.File) : UpdateState
     /** "Unbekannte Apps installieren" muss für MemeSweep einmal erlaubt werden. */
     data class NeedsPermission(val release: Release) : UpdateState
     data class Failed(val release: Release?, val error: String) : UpdateState
@@ -181,6 +183,10 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     fun checkForUpdate(manual: Boolean) {
         viewModelScope.launch {
             try {
+                // Während Download/Installation den Zustand nicht überschreiben.
+                if (_update.value is UpdateState.Downloading || _update.value is UpdateState.Ready) {
+                    if (!manual) return@launch
+                }
                 val release = updater.checkForUpdate()
                 val lastError = Updater.takeLastError(getApplication())
                 _update.value = when {
@@ -197,27 +203,48 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Installer-Intent, den die sichtbare Activity starten soll (danach [installLaunched]). */
+    private val _installIntent = MutableStateFlow<android.content.Intent?>(null)
+    val installIntent: StateFlow<android.content.Intent?> = _installIntent.asStateFlow()
+
     fun installUpdate() {
-        val release = when (val s = _update.value) {
-            is UpdateState.Available -> s.release
-            is UpdateState.NeedsPermission -> s.release
-            is UpdateState.Failed -> s.release ?: return
+        val state = _update.value
+        val release = when (state) {
+            is UpdateState.Available -> state.release
+            is UpdateState.NeedsPermission -> state.release
+            is UpdateState.Ready -> state.release
+            is UpdateState.Failed -> state.release ?: return
             else -> return
         }
         if (!updater.canInstall()) {
             _update.value = UpdateState.NeedsPermission(release)
             return
         }
+        // Schon heruntergeladen? Dann nur den Installer erneut öffnen.
+        if (state is UpdateState.Ready && state.apk.exists()) {
+            _installIntent.value = updater.installIntent(state.apk)
+            return
+        }
         viewModelScope.launch {
             try {
                 _update.value = UpdateState.Downloading(release, 0f)
                 val apk = updater.download(release) { p -> _update.value = UpdateState.Downloading(release, p) }
-                _update.value = UpdateState.Available(release)
-                withContext(Dispatchers.IO) { updater.install(apk) }
+                _update.value = UpdateState.Ready(release, apk)
+                _installIntent.value = updater.installIntent(apk)
             } catch (e: Exception) {
                 _update.value = UpdateState.Failed(release, e.message ?: e.javaClass.simpleName)
             }
         }
+    }
+
+    fun installLaunched() {
+        _installIntent.value = null
+    }
+
+    fun installLaunchFailed(error: String) {
+        _installIntent.value = null
+        val s = _update.value
+        _update.value = UpdateState.Failed((s as? UpdateState.Ready)?.release, "Installer ließ sich nicht öffnen: $error")
     }
 
     // ---------- Scan & Einsortieren ----------

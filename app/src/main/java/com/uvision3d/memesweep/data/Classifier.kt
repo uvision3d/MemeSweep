@@ -20,7 +20,11 @@ enum class Category(val title: String, val subtitle: String, val emoji: String, 
     NATURE("Natur", "Landschaft, Pflanzen, Meer, Sonnenuntergänge", "🌳", Group.CONTENT),
     FOOD("Essen & Trinken", "Mahlzeiten, Drinks, Kuchen", "🍔", Group.CONTENT),
     CARS("Autos & Fahrzeuge", "Autos, Motorräder, LKW", "🚗", Group.CONTENT),
-    OTHER("Sonstiges", "Alles andere: Tiere, Gebäude, Dokumente …", "📦", Group.CONTENT),
+    ANIMALS("Tiere", "Haustiere & andere Tiere", "🐾", Group.CONTENT),
+    DOCUMENTS("Dokumente & Zettel", "Abfotografierte Briefe, Belege, Notizen, Schilder", "📄", Group.CONTENT),
+    SCREENS("Abfotografierte Bildschirme", "Fotos von Monitor, TV oder Handy-Display", "🖥️", Group.CONTENT),
+    ACCIDENTAL("Fehlfotos", "Unscharf, verwackelt, zu dunkel, Hosentasche", "🫣", Group.CONTENT),
+    OTHER("Sonstiges", "Alles andere: Gebäude, Räume, Gegenstände …", "📦", Group.CONTENT),
 }
 
 data class Candidate(
@@ -69,6 +73,10 @@ object Classifier {
         "nature" to Category.NATURE,
         "food" to Category.FOOD,
         "cars" to Category.CARS,
+        "animals" to Category.ANIMALS,
+        "documents" to Category.DOCUMENTS,
+        "screens" to Category.SCREENS,
+        "accidental" to Category.ACCIDENTAL,
         "other" to Category.OTHER,
     )
 

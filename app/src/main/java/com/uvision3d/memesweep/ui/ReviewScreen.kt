@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -63,7 +64,7 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(
-    category: Category,
+    title: String,
     candidates: List<Candidate>,
     selected: Set<Long>,
     snackbar: SnackbarHostState,
@@ -75,6 +76,8 @@ fun ReviewScreen(
     onKeepOne: (Candidate) -> Unit,
     onExcludeFolder: (Candidate) -> Unit,
     onLabelMeme: (Candidate, Boolean) -> Unit,
+    emptyText: String = "Alles clean hier ✨",
+    header: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val selectedHere = candidates.filter { it.selKey in selected }
@@ -86,7 +89,7 @@ fun ReviewScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("${category.emoji} ${category.title}") },
+                title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
@@ -126,18 +129,24 @@ fun ReviewScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        if (candidates.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
-                Text("Alles clean hier ✨")
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(110.dp),
+            modifier = Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (header != null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "header") { header() }
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
-                modifier = Modifier.fillMaxSize().padding(pad),
-                contentPadding = PaddingValues(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            if (candidates.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                        Text(emptyText)
+                    }
+                }
+            }
+            run {
                 items(candidates, key = { it.item.id }) { cand ->
                     Tile(
                         cand = cand,

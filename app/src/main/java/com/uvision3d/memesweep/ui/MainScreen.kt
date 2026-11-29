@@ -13,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,7 +70,7 @@ import com.uvision3d.memesweep.data.Category
 import com.uvision3d.memesweep.data.Group
 import com.uvision3d.memesweep.data.selKey
 
-private enum class Screen { HOME, REVIEW, FOLDERS, TRAINING, TUNING }
+private enum class Screen { HOME, REVIEW, JUNK, FOLDERS, TRAINING, TUNING }
 
 @Composable
 fun MainScreen(vm: ScanViewModel) {
@@ -79,6 +82,7 @@ fun MainScreen(vm: ScanViewModel) {
     val queue by vm.trainingQueue.collectAsStateWithLifecycle()
     val stats by vm.trainingStats.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
+    val junkCategories by vm.junkCategories.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -116,19 +120,50 @@ fun MainScreen(vm: ScanViewModel) {
         )
         Screen.REVIEW -> {
             val cat = openCategory ?: Category.MEME
+            val list = candidates.filter { it.category == cat }
             ReviewScreen(
-                category = cat,
-                candidates = candidates.filter { it.category == cat },
+                title = "${cat.emoji} ${cat.title}",
+                candidates = list,
                 selected = selected,
                 snackbar = snackbar,
                 onBack = back,
                 onToggle = vm::toggle,
-                onSelectAll = { vm.selectAll(cat, it) },
-                onKeep = { vm.keepSelected(cat) },
-                onTrash = { vm.trashSelected(cat) },
+                onSelectAll = { vm.selectAll(list, it) },
+                onKeep = { vm.keepSelected(list) },
+                onTrash = { vm.trashSelected(list) },
                 onKeepOne = { vm.keep(listOf(it.item.id)) },
                 onExcludeFolder = vm::excludeFolderOf,
                 onLabelMeme = { cand, isMeme -> vm.label(cand.item.id, isMeme, applyNow = true) },
+            )
+        }
+        Screen.JUNK -> {
+            // Alle Bilder aus den angehakten Kategorien, jedes Bild nur einmal, neueste zuerst.
+            val list = remember(candidates, junkCategories) {
+                candidates.filter { it.category in junkCategories }
+                    .distinctBy { it.item.id }
+                    .sortedByDescending { it.item.timestampMs }
+            }
+            ReviewScreen(
+                title = "🗑️ Unnötige Bilder",
+                candidates = list,
+                selected = selected,
+                snackbar = snackbar,
+                onBack = back,
+                onToggle = vm::toggle,
+                onSelectAll = { vm.selectAll(list, it) },
+                onKeep = { vm.keepSelected(list) },
+                onTrash = { vm.trashSelected(list) },
+                onKeepOne = { vm.keep(listOf(it.item.id)) },
+                onExcludeFolder = vm::excludeFolderOf,
+                onLabelMeme = { cand, isMeme -> vm.label(cand.item.id, isMeme, applyNow = true) },
+                emptyText = if (junkCategories.isEmpty()) "Hak oben an, was für dich unnötig ist ☝️" else "Nichts gefunden ✨",
+                header = {
+                    JunkFilter(
+                        selected = junkCategories,
+                        counts = candidates.groupingBy { it.category }.eachCount(),
+                        onToggle = vm::setJunkCategory,
+                    )
+                },
             )
         }
         Screen.HOME -> HomeScreen(
@@ -233,6 +268,7 @@ private fun HomeScreen(
 
             // Während eines Re-Scans bleiben die bisherigen Ergebnisse sichtbar.
             if (scanState is ScanState.Done || candidates.isNotEmpty()) {
+                item { JunkCard(onOpen = { onNavigate(Screen.JUNK) }) }
                 item { TrainingCard(stats, onTrain = { onNavigate(Screen.TRAINING) }, onTune = { onNavigate(Screen.TUNING) }) }
                 for (group in Group.entries) {
                     item {
@@ -274,6 +310,54 @@ private fun HomeScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun JunkCard(onOpen: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🗑️", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Unnötige Bilder finden", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Du entscheidest, was unnötig ist: z. B. Natur, Essen, Autos, Fehlfotos – alles in einer Liste.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+/** Häkchen-Chips: welche Kategorien gelten als "unnötig". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun JunkFilter(selected: Set<Category>, counts: Map<Category, Int>, onToggle: (Category, Boolean) -> Unit) {
+    Column(Modifier.padding(8.dp)) {
+        Text("Was ist für dich unnötig?", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Wird gespeichert. Angehakt ist nur, was schon in den Kategorien ausgewählt war " +
+                "(z. B. sichere Memes) – tippe Bilder an oder nutze „Alle“.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (group in Group.entries) {
+            Text(group.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Category.entries.filter { it.group == group }.forEach { cat ->
+                    val on = cat in selected
+                    FilterChip(
+                        selected = on,
+                        onClick = { onToggle(cat, !on) },
+                        label = { Text("${cat.emoji} ${cat.title} (${counts[cat] ?: 0})") },
+                    )
+                }
             }
         }
     }

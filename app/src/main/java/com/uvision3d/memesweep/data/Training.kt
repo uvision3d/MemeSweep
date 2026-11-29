@@ -77,6 +77,24 @@ class PersonalModel private constructor(private val w: FloatArray, private val b
     }
 }
 
+/** Welche Kategorien für dich "unnötig" sind – frei anhakbar. */
+class JunkPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("junk", Context.MODE_PRIVATE)
+
+    fun categories(): Set<Category> =
+        prefs.getStringSet(KEY, null)
+            ?.mapNotNull { name -> Category.entries.firstOrNull { it.name == name } }
+            ?.toSet()
+            ?: DEFAULT
+
+    fun set(categories: Set<Category>) = prefs.edit { putStringSet(KEY, categories.map { it.name }.toSet()) }
+
+    private companion object {
+        const val KEY = "categories"
+        val DEFAULT = setOf(Category.MEME, Category.SCREENSHOT, Category.ACCIDENTAL)
+    }
+}
+
 /** Feinjustierung – alles in der App einstellbar. */
 class TuningStore(context: Context) {
     private val prefs = context.getSharedPreferences("tuning", Context.MODE_PRIVATE)

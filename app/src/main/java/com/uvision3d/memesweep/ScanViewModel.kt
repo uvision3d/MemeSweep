@@ -17,6 +17,7 @@ import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Classifier
 import com.uvision3d.memesweep.data.EmbeddingStore
 import com.uvision3d.memesweep.data.ExclusionStore
+import com.uvision3d.memesweep.data.JunkPrefs
 import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.LabelStore
 import com.uvision3d.memesweep.data.MediaItem
@@ -330,9 +331,32 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggle(cand: Candidate) = _selected.update { if (cand.selKey in it) it - cand.selKey else it + cand.selKey }
 
-    fun selectAll(category: Category, select: Boolean) {
-        val keys = _candidates.value.filter { it.category == category }.map { it.selKey }
+    fun selectAll(list: List<Candidate>, select: Boolean) {
+        val keys = list.map { it.selKey }
         _selected.update { if (select) it + keys else it - keys.toSet() }
+    }
+
+    /** Bild-IDs, die in dieser (angezeigten) Liste angehakt sind. */
+    fun selectedIds(list: List<Candidate>): List<Long> {
+        val sel = _selected.value
+        return list.filter { it.selKey in sel }.map { it.item.id }.distinct()
+    }
+
+    fun keepSelected(list: List<Candidate>) = keep(selectedIds(list))
+
+    fun trashSelected(list: List<Candidate>) = trash(selectedIds(list))
+
+    // ---------- Unnötige Bilder ----------
+
+    private val junkPrefs = JunkPrefs(app)
+    private val _junkCategories = MutableStateFlow(junkPrefs.categories())
+    /** Was du als "unnötig" angehakt hast. */
+    val junkCategories: StateFlow<Set<Category>> = _junkCategories.asStateFlow()
+
+    fun setJunkCategory(category: Category, on: Boolean) {
+        val updated = if (on) _junkCategories.value + category else _junkCategories.value - category
+        _junkCategories.value = updated
+        junkPrefs.set(updated)
     }
 
     /** Bild-IDs, die in dieser Kategorie angehakt sind. */
@@ -344,8 +368,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Behalten ----------
 
     /** Ausgewählte Bilder einer Kategorie merken und aus der Liste nehmen. */
-    fun keepSelected(category: Category) = keep(selectedIn(category))
-
     fun keep(ids: List<Long>) {
         if (ids.isEmpty()) return
         keepStore.keep(ids)
@@ -393,8 +415,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Löschen ----------
 
     /** Startet das Verschieben in den Papierkorb (in Paketen, jeweils eine System-Bestätigung). */
-    fun trashSelected(category: Category) {
-        val ids = selectedIn(category)
+    private fun trash(ids: List<Long>) {
         if (ids.isEmpty()) return
         deleteQueue.clear()
         trashedThisRun = 0

@@ -14,3 +14,5 @@
 - 🛡️ Ausweise & Karten und 👶 Kinder sind Schutz-Kategorien – solche Bilder werden nirgends vorausgewählt
 
 Alles auch in „Unnötige Bilder“ anhakbar. Kein neuer Scan nötig.
+
+Enthält auch alles aus 0.6.0: 🗑️ „Unnötige Bilder“ mit frei anhakbaren Kategorien, Fehlfotos, Dokumente, abfotografierte Bildschirme, Tiere.

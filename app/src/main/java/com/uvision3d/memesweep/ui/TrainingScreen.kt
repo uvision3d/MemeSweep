@@ -39,8 +39,8 @@ import com.uvision3d.memesweep.data.MediaItem
 import com.uvision3d.memesweep.data.PersonalModel
 
 /**
- * Trainings-Modus: zeigt Bilder, bei denen die KI unsicher ist. Du sagst "Meme" oder
- * "kein Meme" – daraus lernt das persönliche Modell (komplett auf dem Handy).
+ * Trainings-Modus: zeigt Bilder, bei denen die App unsicher ist. Du sagst "unnütz" oder
+ * "behalten" – daraus lernt das persönliche Modell (komplett auf dem Handy).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,12 +55,12 @@ fun TrainingScreen(
     var skipped by remember { mutableStateOf(setOf<Long>()) }
     val current = queue.firstOrNull { it.id !in skipped }
     val goal = PersonalModel.MIN_PER_CLASS
-    val progress = (minOf(stats.positives, goal) + minOf(stats.negatives, goal)) / (2f * goal)
+    val progress = (minOf(stats.junk, goal) + minOf(stats.keep, goal)) / (2f * goal)
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("🎯 Meme-Training") },
+                title = { Text("🎯 Training: unnütz oder behalten?") },
                 navigationIcon = {
                     IconButton(onClick = onDone) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Fertig")
@@ -76,7 +76,7 @@ fun TrainingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "😂 ${stats.positives} Memes · 🙅 ${stats.negatives} keine",
+                "🗑️ ${stats.junk} unnütz · 💚 ${stats.keep} behalten",
                 style = MaterialTheme.typography.titleMedium,
             )
             LinearProgressIndicator(
@@ -84,7 +84,7 @@ fun TrainingScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             )
             Text(
-                if (stats.positives >= goal && stats.negatives >= goal) {
+                if (stats.junk >= goal && stats.keep >= goal) {
                     "Genug für dein eigenes Modell ✅ Jedes weitere Beispiel macht es besser."
                 } else {
                     "Ab $goal Beispielen je Sorte lernt die App mit. Die KI zeigt dir die Fälle, bei denen sie unsicher ist."
@@ -112,11 +112,11 @@ fun TrainingScreen(
                         onClick = { onLabel(current.id, false) },
                         modifier = Modifier.weight(1f).height(56.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    ) { Text("🙅 Kein Meme") }
+                    ) { Text("💚 Behalten") }
                     Button(
                         onClick = { onLabel(current.id, true) },
                         modifier = Modifier.weight(1f).height(56.dp),
-                    ) { Text("😂 Meme") }
+                    ) { Text("🗑️ Unnütz") }
                 }
                 TextButton(onClick = { skipped = skipped + current.id }) { Text("Überspringen / weiß nicht") }
             }

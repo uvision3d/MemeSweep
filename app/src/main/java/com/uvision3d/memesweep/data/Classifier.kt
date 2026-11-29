@@ -6,13 +6,16 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class Group(val title: String) {
-    CLEANUP("🧹 Aufräumen"),
+    SOURCE("📂 Herkunft"),
     DUPES("👯 Doppelt & Serien"),
     STORAGE("💾 Speicherfresser"),
-    CONTENT("🔍 Nach Inhalt"),
+    CONTENT("🔍 Inhalt"),
 }
 
 /**
+ * Eine Kategorie ist *eine mögliche Sorte* unnützer Bilder. Welche davon für dich wirklich
+ * unnütz sind, hakst du an – die App berechnet daraus (plus dein Training) den Unnütz-Score.
+ *
  * @param protect Schutz-Kategorie: Bilder darin werden nirgends vorausgewählt (Ausweise, Kinder).
  */
 enum class Category(
@@ -22,19 +25,20 @@ enum class Category(
     val group: Group,
     val protect: Boolean = false,
 ) {
-    MEME("Memes", "Von der KI erkannt – vorausgewählt mit Text & hoher Sicherheit", "😂", Group.CLEANUP),
-    SCREENSHOT("Screenshots", "Bildschirmfotos – alles über 7 Tage ist vorausgewählt", "📱", Group.CLEANUP),
-    MESSENGER("Messenger", "WhatsApp, Telegram, Insta & Co. – nichts vorausgewählt", "💬", Group.CLEANUP),
-    DOWNLOADS("Downloads", "Aus Browser oder Apps gespeichert – nichts vorausgewählt", "⬇️", Group.CLEANUP),
+    SCREENSHOT("Screenshots", "Bildschirmfotos – ältere zählen als unnützer", "📱", Group.SOURCE),
+    MESSENGER("Messenger", "WhatsApp, Telegram, Insta & Co.", "💬", Group.SOURCE),
+    DOWNLOADS("Downloads", "Aus Browser oder Apps gespeichert", "⬇️", Group.SOURCE),
 
-    DUPLICATES("Doppelte & fast gleiche", "⭐ = bestes der Gruppe bleibt; fast identische Kopien sind vorausgewählt", "👯", Group.DUPES),
-    FORWARDED("Mehrfach weitergeleitet", "Dasselbe Bild in mehreren Chats – Kopien vorausgewählt", "🔁", Group.DUPES),
+    DUPLICATES("Doppelte & fast gleiche", "⭐ = bestes der Gruppe bleibt, Kopien gelten als unnütz", "👯", Group.DUPES),
+    FORWARDED("Mehrfach weitergeleitet", "Dasselbe Bild in mehreren Chats", "🔁", Group.DUPES),
     BURST("Serienbilder", "Viele Kamerafotos in wenigen Sekunden – ⭐ = schärfstes", "📸", Group.DUPES),
     SCREENSHOT_SERIES("Screenshot-Serien", "Mehrere Screenshots kurz hintereinander", "🧩", Group.DUPES),
 
-    LARGE("Große Dateien", "Ab 6 MB – die größten zuerst", "🐘", Group.STORAGE),
+    LARGE("Große Dateien", "Ab 6 MB", "🐘", Group.STORAGE),
     OLD_DOWNLOADS("Alte Downloads", "Downloads älter als 6 Monate", "🕰️", Group.STORAGE),
 
+    MEME("Memes", "Von der KI erkannt; ohne Text gelten sie als weniger sicher", "😂", Group.CONTENT),
+    ACCIDENTAL("Fehlfotos", "Unscharf, verwackelt, zu dunkel, Hosentasche", "🫣", Group.CONTENT),
     PEOPLE("Personen", "Fotos mit Menschen", "👤", Group.CONTENT),
     KIDS("Kinder", "Geschützt – wird nie vorausgewählt", "👶", Group.CONTENT, protect = true),
     NATURE("Natur", "Landschaft, Pflanzen, Meer", "🌳", Group.CONTENT),
@@ -47,7 +51,6 @@ enum class Category(
     IDS("Ausweise & Karten", "Geschützt – wird nie vorausgewählt", "🪪", Group.CONTENT, protect = true),
     SCREENS("Abfotografierte Bildschirme", "Fotos von Monitor, TV oder Handy-Display", "🖥️", Group.CONTENT),
     GAMING("Gaming", "Spielstände, Controller, Games auf dem TV", "🎮", Group.CONTENT),
-    ACCIDENTAL("Fehlfotos", "Unscharf, verwackelt, zu dunkel, Hosentasche", "🫣", Group.CONTENT),
     SHOPPING("Produkte & Shopping", "Fotos im Laden, Preisschilder, „soll ich das kaufen?“", "🛒", Group.CONTENT),
     REMINDERS("Merkfotos", "Parkplatz, Zählerstand, Regalnummer, Öffnungszeiten", "🅿️", Group.CONTENT),
     GYM("Gym & Körper", "Gym-Selfies, Training, Fortschrittsfotos", "🏋️", Group.CONTENT),
@@ -59,20 +62,24 @@ enum class Category(
     OTHER("Sonstiges", "Alles andere: Straßen, Gebäude, Gegenstände …", "📦", Group.CONTENT),
 }
 
+/**
+ * Ein Bild in einer Kategorie (oder in der Unnütz-Liste).
+ * @param score Wie sicher es in diese Kategorie gehört bzw. – in der Unnütz-Liste – wie unnütz es ist (0..1).
+ * @param importantReason Schutz-Grund (QR-Code, Ausweis, Kind): wird nie vorausgewählt.
+ * @param preselect Nur in der Unnütz-Liste genutzt.
+ */
 data class Candidate(
     val item: MediaItem,
     val category: Category,
     val reasons: List<String>,
-    /** Gesetzt, wenn das Bild wichtig aussieht (z. B. QR-Code) – wird nie vorausgewählt. */
     val importantReason: String? = null,
-    /** Meme-Wahrscheinlichkeit 0..1 (Zero-Shot, ggf. mit deinem Training gemischt). */
-    val memeScore: Float? = null,
-    val preselect: Boolean,
+    val score: Float? = null,
+    val preselect: Boolean = false,
 )
 
 /**
- * Auswahl-Schlüssel: Bild + Kategorie. Ein Bild kann in zwei Kategorien stehen (z. B. Screenshots
- * und Sonstiges) – angehakt ist es nur dort, wo du es auswählst.
+ * Auswahl-Schlüssel: Bild + Kategorie. Ein Bild kann in mehreren Kategorien stehen –
+ * angehakt ist es nur dort, wo du es auswählst.
  */
 val Candidate.selKey: Long get() = item.id * 64 + category.ordinal
 
@@ -126,92 +133,91 @@ object Classifier {
         "other" to Category.OTHER,
     )
 
-    fun isMessenger(item: MediaItem) = path(item).let { p -> MESSENGER_HINTS.keys.any { p.contains(it) } }
-
-    fun isDownload(item: MediaItem) = path(item).contains("download")
-
     private fun path(item: MediaItem) = (item.relativePath + "/" + item.bucket).lowercase()
 
     fun isCameraPhoto(item: MediaItem) = path(item).contains("dcim/camera")
 
-    /** Bilder, die analysiert werden (auch Kamerafotos – für die Inhalts-Kategorien). */
+    fun isMessenger(item: MediaItem) = path(item).let { p -> MESSENGER_HINTS.keys.any { p.contains(it) } }
+
+    fun isDownload(item: MediaItem) = path(item).contains("download")
+
+    fun isRecent(item: MediaItem, nowMs: Long) = nowMs - item.timestampMs < RECENT_MS
+
+    /** Bilder, die analysiert und bewertet werden (Favoriten und "Behalten" nie). */
     fun inPool(item: MediaItem, kept: Set<Long>) = item.id !in kept && !item.isFavorite
 
-    /** Aufräum-Kategorie (Meme/Screenshot/Messenger/Downloads), oder null = behalten. */
-    fun classify(
+    /**
+     * Alle Kategorien, in die ein Bild gehört (ohne Duplikat-/Serien-Gruppen – die kommen aus [Groups]).
+     * Der score jeder Zugehörigkeit ist ihre "Unnütz-Sicherheit", falls du die Kategorie anhakst.
+     */
+    fun memberships(
         item: MediaItem,
         analysis: Analysis?,
         memeScore: Float?,
+        contentProbs: FloatArray?,
+        contentClasses: List<String>,
         tuning: Tuning,
         screen: ScreenSize,
         nowMs: Long,
-    ): Candidate? {
-        if (item.isFavorite || isCameraPhoto(item)) return null
-
+    ): List<Candidate> {
+        val out = ArrayList<Candidate>(3)
         val path = path(item)
-        val name = item.name.lowercase()
-        val recent = nowMs - item.timestampMs < RECENT_MS
-        val important = analysis?.importantReason
+        val camera = isCameraPhoto(item)
+        val recent = isRecent(item, nowMs)
 
-        fun build(category: Category, reasons: MutableList<String>, preselect: Boolean): Candidate {
-            if (important != null) reasons += "🛡️ $important"
-            return Candidate(
-                item, category, reasons,
-                importantReason = important,
-                memeScore = memeScore,
-                preselect = preselect && important == null,
-            )
-        }
-
-        // --- Meme (KI + Training + Texterkennung) ---
-        if (memeScore != null && memeScore >= tuning.memeShow) {
-            val reasons = mutableListOf("KI: ${(memeScore * 100).roundToInt()} % Meme")
+        // 😂 Meme (nie bei Kamerafotos)
+        var isMeme = false
+        if (!camera && memeScore != null && memeScore >= tuning.memeShow) {
             val chars = analysis?.textChars
             val hasText = chars != null && chars >= tuning.minTextChars
-            reasons += if (hasText) "Text erkannt" else "zu wenig Text → nicht vorausgewählt"
+            val reasons = mutableListOf("KI: ${pct(memeScore)} Meme")
+            reasons += if (hasText) "Text erkannt" else "kaum Text → unsicherer"
             source(path)?.let { reasons += "aus $it" }
-            return build(Category.MEME, reasons, preselect = memeScore >= tuning.memePreselect && hasText)
+            out += Candidate(item, Category.MEME, reasons, score = if (hasText) memeScore else min(memeScore, 0.6f))
+            isMeme = true
         }
 
-        // --- Screenshot ---
-        val shotReasons = mutableListOf<String>()
-        if (path.contains("screenshot")) shotReasons += "Screenshot-Ordner"
-        if (name.startsWith("screenshot")) shotReasons += "Dateiname"
-        val s = min(item.width, item.height)
-        val l = max(item.width, item.height)
-        val exactScreen = s == screen.shortSide && l == screen.longSide
-        val scrollCapture = item.width == screen.shortSide && item.height > screen.longSide
-        if (item.mimeType == "image/png" && (exactScreen || scrollCapture)) {
-            shotReasons += if (scrollCapture) "Scroll-Screenshot-Format" else "exakte Displaygröße"
-        }
-        if (shotReasons.isNotEmpty()) {
-            if (recent) shotReasons += "neu (< 7 Tage)"
-            return build(Category.SCREENSHOT, shotReasons, preselect = !recent)
+        if (!camera) {
+            // 📱 Screenshot
+            val shotReasons = mutableListOf<String>()
+            if (path.contains("screenshot")) shotReasons += "Screenshot-Ordner"
+            if (item.name.lowercase().startsWith("screenshot")) shotReasons += "Dateiname"
+            val s = min(item.width, item.height)
+            val l = max(item.width, item.height)
+            val exactScreen = s == screen.shortSide && l == screen.longSide
+            val scrollCapture = item.width == screen.shortSide && item.height > screen.longSide
+            if (item.mimeType == "image/png" && (exactScreen || scrollCapture)) {
+                shotReasons += if (scrollCapture) "Scroll-Screenshot-Format" else "exakte Displaygröße"
+            }
+            if (shotReasons.isNotEmpty()) {
+                shotReasons += if (recent) "neu (< 7 Tage)" else "älter als 7 Tage"
+                out += Candidate(item, Category.SCREENSHOT, shotReasons, score = if (recent) 0.4f else 0.85f)
+            }
+
+            // 💬 Messenger
+            MESSENGER_HINTS.entries.firstOrNull { path.contains(it.key) }?.let { hit ->
+                val reasons = mutableListOf("aus ${hit.value}")
+                if (!item.hasDateTaken) reasons += "keine Kamera-Daten"
+                if (path.contains("/sent")) reasons += "von dir gesendet"
+                out += Candidate(item, Category.MESSENGER, reasons, score = 0.5f)
+            }
+
+            // ⬇️ Downloads
+            if (path.contains("download")) out += Candidate(item, Category.DOWNLOADS, listOf("Download-Ordner"), score = 0.5f)
         }
 
-        // --- Messenger ---
-        MESSENGER_HINTS.entries.firstOrNull { path.contains(it.key) }?.let { hit ->
-            val reasons = mutableListOf("aus ${hit.value}")
-            if (!item.hasDateTaken) reasons += "keine Kamera-Daten"
-            if (path.contains("/sent")) reasons += "von dir gesendet"
-            return build(Category.MESSENGER, reasons, preselect = false)
+        // 🔍 Inhalt (Memes haben schon ihre eigene Kategorie)
+        if (contentProbs != null && !isMeme) {
+            val best = contentProbs.indices.maxBy { contentProbs[it] }
+            val category = CONTENT_CLASSES[contentClasses[best]] ?: Category.OTHER
+            val reasons = mutableListOf("KI: ${pct(contentProbs[best])} ${category.title}")
+            if (camera) reasons += "Kamerafoto"
+            out += Candidate(item, category, reasons, score = contentProbs[best])
         }
-
-        // --- Downloads ---
-        if (path.contains("download")) {
-            return build(Category.DOWNLOADS, mutableListOf("Download-Ordner"), preselect = false)
-        }
-        return null
+        return out
     }
 
-    /** Inhalts-Kategorie (Personen/Natur/Essen/Autos/Sonstiges) aus den Zero-Shot-Wahrscheinlichkeiten. */
-    fun content(item: MediaItem, probs: FloatArray, classes: List<String>, memeScore: Float?): Candidate {
-        val best = probs.indices.maxBy { probs[it] }
-        val category = CONTENT_CLASSES[classes[best]] ?: Category.OTHER
-        val reasons = mutableListOf("KI: ${(probs[best] * 100).roundToInt()} % ${category.title}")
-        if (isCameraPhoto(item)) reasons += "Kamerafoto"
-        return Candidate(item, category, reasons, memeScore = memeScore, preselect = false)
-    }
+    fun pct(v: Float) = "${(v * 100).roundToInt()} %"
 
     private fun source(path: String): String? = when {
         path.contains("screenshot") -> "Screenshots"

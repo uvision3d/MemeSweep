@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -75,7 +77,7 @@ fun ReviewScreen(
     onTrash: () -> Unit,
     onKeepOne: (Candidate) -> Unit,
     onExcludeFolder: (Candidate) -> Unit,
-    onLabelMeme: (Candidate, Boolean) -> Unit,
+    onMarkJunk: (Candidate) -> Unit,
     emptyText: String = "Alles clean hier ✨",
     header: (@Composable () -> Unit)? = null,
 ) {
@@ -182,7 +184,7 @@ fun ReviewScreen(
             onDismiss = { preview = null },
             onKeep = { preview = null; onKeepOne(cand) },
             onExcludeFolder = { preview = null; onExcludeFolder(cand) },
-            onLabelMeme = { isMeme -> preview = null; onLabelMeme(cand, isMeme) },
+            onMarkJunk = { preview = null; onMarkJunk(cand) },
         )
     }
 }
@@ -229,9 +231,9 @@ private fun Tile(cand: Candidate, isSelected: Boolean, onClick: () -> Unit, onLo
                     .padding(horizontal = 4.dp),
             )
         }
-        if (cand.category == Category.MEME && cand.memeScore != null) {
+        if (cand.score != null && cand.score > 0f) {
             Text(
-                "${(cand.memeScore * 100).toInt()} %",
+                "${(cand.score * 100).toInt()} %",
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
@@ -260,7 +262,7 @@ private fun PreviewDialog(
     onDismiss: () -> Unit,
     onKeep: () -> Unit,
     onExcludeFolder: () -> Unit,
-    onLabelMeme: (Boolean) -> Unit,
+    onMarkJunk: () -> Unit,
 ) {
     val context = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
@@ -268,6 +270,7 @@ private fun PreviewDialog(
             Modifier
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surface)
+                .verticalScroll(rememberScrollState())
                 .padding(12.dp),
         ) {
             AsyncImage(
@@ -286,7 +289,10 @@ private fun PreviewDialog(
                     DateFormat.getDateInstance().format(Date(cand.item.timestampMs)),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text("Warum: " + cand.reasons.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+            Text(
+                cand.score?.let { "${(it * 100).toInt()} % · " }.orEmpty() + "Warum:\n" + cand.reasons.joinToString("\n") { "• $it" },
+                style = MaterialTheme.typography.bodySmall,
+            )
             cand.importantReason?.let {
                 Text("🛡️ Geschützt: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
@@ -298,17 +304,15 @@ private fun PreviewDialog(
                     Text("📁 Ordner ignorieren", maxLines = 1)
                 }
                 Button(onClick = onKeep, modifier = Modifier.weight(1f)) {
-                    Text("🤝 Behalten", maxLines = 1)
+                    Text("💚 Behalten", maxLines = 1)
                 }
             }
-            // Training direkt aus der Vorschau: Antwort wird gespeichert und sofort angewendet.
-            if (!Classifier.isCameraPhoto(cand.item)) {
-                OutlinedButton(
-                    onClick = { onLabelMeme(cand.category != Category.MEME) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                ) {
-                    Text(if (cand.category == Category.MEME) "🙅 Kein Meme – KI korrigieren" else "😂 Ist ein Meme – KI korrigieren")
-                }
+            // Training direkt aus der Vorschau: "Behalten" zählt automatisch als "nicht unnütz".
+            OutlinedButton(
+                onClick = onMarkJunk,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) {
+                Text("🗑️ Ist unnütz – App lernt mit")
             }
         }
     }

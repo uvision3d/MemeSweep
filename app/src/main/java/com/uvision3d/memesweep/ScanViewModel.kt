@@ -18,21 +18,19 @@ import com.uvision3d.memesweep.data.Classifier
 import com.uvision3d.memesweep.data.EmbeddingStore
 import com.uvision3d.memesweep.data.ExclusionStore
 import com.uvision3d.memesweep.data.Groups
-import com.uvision3d.memesweep.data.Vec
-import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 import com.uvision3d.memesweep.data.JunkPrefs
 import com.uvision3d.memesweep.data.KeepStore
-import com.uvision3d.memesweep.data.LabelStore
 import com.uvision3d.memesweep.data.MediaItem
 import com.uvision3d.memesweep.data.MediaScanner
 import com.uvision3d.memesweep.data.PersonalModel
 import com.uvision3d.memesweep.data.ScreenSize
-import com.uvision3d.memesweep.data.selKey
-import com.uvision3d.memesweep.data.selKeyItemId
+import com.uvision3d.memesweep.data.TrainingStore
 import com.uvision3d.memesweep.data.Tuning
 import com.uvision3d.memesweep.data.TuningStore
+import com.uvision3d.memesweep.data.Vec
 import com.uvision3d.memesweep.data.ZeroShot
+import com.uvision3d.memesweep.data.selKey
+import com.uvision3d.memesweep.data.selKeyItemId
 import com.uvision3d.memesweep.update.Release
 import com.uvision3d.memesweep.update.Updater
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +41,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 sealed interface ScanState {
     data object Idle : ScanState
@@ -61,10 +62,21 @@ sealed interface UpdateState {
     data class Failed(val release: Release?, val error: String) : UpdateState
 }
 
-data class TrainingStats(val positives: Int, val negatives: Int, val personalActive: Boolean)
+/** junk = Antworten "unnütz", keep = "behalten". */
+data class TrainingStats(val junk: Int, val keep: Int, val personalActive: Boolean)
 
 /** Ein Ordner der Galerie, für die Ausschluss-Liste. */
 data class Folder(val path: String, val count: Int, val excluded: Boolean)
+
+/** Alles, was über ein Bild bekannt ist – Grundlage für den Unnütz-Score. */
+private class Scored(
+    val item: MediaItem,
+    val embedding: FloatArray?,
+    /** Alle Kategorien des Bildes, jeweils mit Unnütz-Sicherheit (score). */
+    val members: List<Candidate>,
+    /** Schutz-Grund (QR-Code, Ausweis, Kind) → nie vorausgewählt. */
+    val shield: String?,
+)
 
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -72,29 +84,39 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val keepStore = KeepStore(app)
     private val exclusions = ExclusionStore(app)
     private val workManager = WorkManager.getInstance(app)
-    private val labelStore = LabelStore(app)
+    private val trainingStore = TrainingStore(app)
     private val tuningStore = TuningStore(app)
+    private val junkPrefs = JunkPrefs(app)
     private val memeZeroShot by lazy { ZeroShot(app, "meme_prompts") }
     private val contentZeroShot by lazy { ZeroShot(app, "content_prompts") }
-
-    private val _trainingQueue = MutableStateFlow<List<MediaItem>>(emptyList())
-    /** Bilder, bei denen die KI unsicher ist – für den Trainings-Modus. */
-    val trainingQueue: StateFlow<List<MediaItem>> = _trainingQueue.asStateFlow()
-
-    private val _trainingStats = MutableStateFlow(TrainingStats(0, 0, false))
-    val trainingStats: StateFlow<TrainingStats> = _trainingStats.asStateFlow()
 
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
 
+    /** Alle Kategorie-Zugehörigkeiten – zum Stöbern nach Kategorie. */
     private val _candidates = MutableStateFlow<List<Candidate>>(emptyList())
     val candidates: StateFlow<List<Candidate>> = _candidates.asStateFlow()
+
+    /** 🗑️ Die Hauptliste: unnütze Bilder, sortiert nach Unnütz-Score. */
+    private val _junk = MutableStateFlow<List<Candidate>>(emptyList())
+    val junk: StateFlow<List<Candidate>> = _junk.asStateFlow()
+
+    private val _junkCategories = MutableStateFlow(junkPrefs.categories())
+    /** Was du als "unnütz" angehakt hast. */
+    val junkCategories: StateFlow<Set<Category>> = _junkCategories.asStateFlow()
 
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
     val selected: StateFlow<Set<Long>> = _selected.asStateFlow()
 
     private val _folders = MutableStateFlow<List<Folder>>(emptyList())
     val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
+
+    private val _trainingQueue = MutableStateFlow<List<MediaItem>>(emptyList())
+    /** Bilder, bei denen die App am unsichersten ist – für den Trainings-Modus. */
+    val trainingQueue: StateFlow<List<MediaItem>> = _trainingQueue.asStateFlow()
+
+    private val _trainingStats = MutableStateFlow(TrainingStats(0, 0, false))
+    val trainingStats: StateFlow<TrainingStats> = _trainingStats.asStateFlow()
 
     /** Nächste System-Bestätigung (Papierkorb-Request), die die Activity starten soll. */
     private val _pendingRequest = MutableStateFlow<IntentSender?>(null)
@@ -108,6 +130,11 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private var trashedThisRun = 0
     private var loadedForWork: UUID? = null
     private var allItems: List<MediaItem> = emptyList()
+
+    // Ergebnis des letzten rebuild() – computeJunk() rechnet daraus in Millisekunden neu.
+    private var scored: List<Scored> = emptyList()
+    private var personal: PersonalModel? = null
+    private var labels: Map<Long, Boolean> = emptyMap()
 
     // Muss vor init stehen (Kotlin initialisiert in Text-Reihenfolge).
     private val updater = Updater(app)
@@ -193,6 +220,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Scan & Einsortieren ----------
+
     fun keptCount(): Int = keepStore.count()
 
     /** Startet den (inkrementellen) Hintergrund-Scan. Bereits analysierte Bilder kommen aus dem Cache. */
@@ -204,12 +233,11 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Sortiert alle Bilder in Kategorien – aus gespeicherten Analysen und Fingerabdrücken.
-     * Keine Bild-KI nötig, dauert Sekunden. Läuft nach jedem Scan, Training und jeder Feinjustierung.
+     * Ordnet jedem Bild seine Kategorien zu, findet Duplikate & Serien und trainiert das
+     * persönliche Modell. Keine Bild-KI nötig (nur gespeicherte Fingerabdrücke), dauert Sekunden.
      */
     private fun rebuild(resetSelection: Boolean) {
         viewModelScope.launch {
-            val previousSelection = _selected.value
             val result = withContext(Dispatchers.Default) {
                 val app = getApplication<Application>()
                 val all = scanner.queryAll()
@@ -217,109 +245,169 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 val excluded = exclusions.folders()
                 val cache = CheckCache(app)
                 val embeds = EmbeddingStore(app).loadAll()
-                val labels = labelStore.all()
+                val training = trainingStore.loadAll()
                 val tuning = tuningStore.snapshot()
                 val memeZS = memeZeroShot
                 val contentZS = contentZeroShot
 
-                // Persönliches Modell aus deinen Trainings-Antworten.
-                val byId = all.associateBy { it.id }
-                val examples = labels.mapNotNull { (id, isMeme) ->
-                    byId[id]?.let { embeds[EmbeddingStore.key(it)] }?.let { it to isMeme }
-                }
-                val personal = PersonalModel.train(examples)
+                val model = PersonalModel.train(training.values.map { it.embedding to it.junk })
 
                 val screen = screenSize()
                 val now = System.currentTimeMillis()
                 val pool = all.filter { Classifier.inPool(it, kept) && !exclusions.isExcluded(it, excluded) }
-                val zsScores = HashMap<Long, Float>()
-                val list = ArrayList<Candidate>()
-                // Warum ein Bild nie vorausgewählt werden darf (QR-Code, Ausweis, Kinderfoto).
+
+                val members = HashMap<Long, MutableList<Candidate>>()
                 val shield = HashMap<Long, String>()
                 val screenshots = ArrayList<MediaItem>()
+                val embOf = HashMap<Long, FloatArray>()
                 for (item in pool) {
-                    val emb = embeds[EmbeddingStore.key(item)]
+                    val emb = embeds[EmbeddingStore.key(item)]?.also { embOf[item.id] = it }
                     val analysis = cache.get(item)
-                    val memeScore = when {
-                        item.id in labels -> if (labels.getValue(item.id)) 1f else 0f // deine Antwort zählt
-                        emb == null -> analysis?.memeScore
-                        else -> {
-                            val zs = memeZS.classProbs(emb)[0]
-                            if (personal == null) zs
-                            else (1 - tuning.personalWeight) * zs + tuning.personalWeight * personal.predict(emb)
-                        }
-                    }
-                    if (emb != null) zsScores[item.id] = memeZS.classProbs(emb)[0]
-
-                    // Inhalt zuerst – Schutz-Kategorien (Ausweise, Kinder) gelten dann überall.
-                    val content = emb?.let { Classifier.content(item, contentZS.classProbs(it), contentZS.classes, memeScore) }
+                    val memeScore = emb?.let { memeZS.classProbs(it)[0] } ?: analysis?.memeScore
+                    val list = Classifier.memberships(
+                        item, analysis, memeScore, emb?.let { contentZS.classProbs(it) }, contentZS.classes,
+                        tuning, screen, now,
+                    ).toMutableList()
                     analysis?.importantReason?.let { shield[item.id] = it }
-                    if (content != null && content.category.protect) shield[item.id] = content.category.title
-
-                    var cleanup = Classifier.classify(item, analysis, memeScore, tuning, screen, now)
-                    if (cleanup != null && cleanup.importantReason == null && content?.category?.protect == true) {
-                        cleanup = cleanup.copy(
-                            preselect = false,
-                            importantReason = content.category.title,
-                            reasons = cleanup.reasons + "🛡️ ${content.category.title}",
-                        )
-                    }
-                    cleanup?.let { list += it }
-                    if (cleanup?.category == Category.SCREENSHOT) screenshots += item
-                    // Inhalt: alle Bilder mit Fingerabdruck, außer Memes (die haben ihre eigene Kategorie).
-                    if (content != null && cleanup?.category != Category.MEME) list += content
+                    list.firstOrNull { it.category.protect }?.let { shield[item.id] = it.category.title }
+                    if (list.any { it.category == Category.SCREENSHOT }) screenshots += item
+                    members[item.id] = list
                 }
-                list.sortByDescending { if (it.category == Category.MEME) it.memeScore ?: 0f else 0f }
-                list += groupCandidates(pool, embeds, shield, screenshots, now)
+                for (c in groupMemberships(pool, embOf, screenshots, now)) {
+                    members.getOrPut(c.item.id) { mutableListOf() } += c
+                }
 
-                // Trainings-Vorschläge: unsichere Fälle zuerst (Zero-Shot-Score nahe 0,6).
-                val queue = pool
-                    .filter { it.id !in labels && !Classifier.isCameraPhoto(it) }
-                    .mapNotNull { item -> zsScores[item.id]?.takeIf { it in 0.3f..0.95f }?.let { item to it } }
-                    .sortedBy { kotlin.math.abs(it.second - 0.6f) }
-                    .take(200)
-                    .map { it.first }
-                Rebuilt(all, list, queue, labels.count { it.value }, labels.count { !it.value }, personal != null)
+                // Schutz-Grund in alle Zugehörigkeiten übernehmen (für 🛡️-Badge & Begründung).
+                val scoredList = pool.map { item ->
+                    val s = shield[item.id]
+                    val m = members[item.id].orEmpty().map { c ->
+                        if (s == null || c.importantReason != null) c
+                        else c.copy(importantReason = s, reasons = c.reasons + "🛡️ $s")
+                    }
+                    Scored(item, embOf[item.id], m, s)
+                }
+                Rebuilt(all, scoredList, model, training.mapValues { it.value.junk })
             }
             allItems = result.all
-            _trainingQueue.value = result.queue
-            _trainingStats.value = TrainingStats(result.positives, result.negatives, result.personalActive)
-            _candidates.value = result.candidates
-            val ids = result.candidates.map { it.selKey }.toSet()
-            _selected.value = if (resetSelection) {
-                result.candidates.filter { it.preselect }.map { it.selKey }.toSet()
-            } else {
-                previousSelection intersect ids
-            }
+            scored = result.scored
+            personal = result.model
+            labels = result.labels
+            _trainingStats.value = TrainingStats(
+                junk = labels.count { it.value },
+                keep = labels.count { !it.value },
+                personalActive = personal != null,
+            )
+            // Zum Stöbern: alle Zugehörigkeiten, je Kategorie nach Sicherheit sortiert.
+            _candidates.value = scored.flatMap { it.members }.sortedByDescending { it.score ?: 0f }
+            computeJunk(resetSelection)
             updateFolders()
             if (_scanState.value !is ScanState.Scanning) _scanState.value = ScanState.Done(result.all.size)
         }
     }
 
+    private class Rebuilt(
+        val all: List<MediaItem>,
+        val scored: List<Scored>,
+        val model: PersonalModel?,
+        val labels: Map<Long, Boolean>,
+    )
+
     /**
-     * Doppelt & Serien + Speicherfresser. Kamerafotos und geschützte Bilder werden hier nie
-     * vorausgewählt; das "beste" Bild einer Gruppe (⭐) auch nicht.
+     * Der Unnütz-Score – in Millisekunden neu berechnet (bei jedem Häkchen, jeder Antwort):
+     * - Basis: höchste Sicherheit unter deinen angehakten Kategorien
+     * - gemischt mit deinem persönlichen Modell (falls trainiert)
+     * - dein Training findet auch Bilder *außerhalb* der Kategorien (ab "Training schlägt vor ab")
+     * - deine direkte Antwort zählt immer: "unnütz" = 100 %, "behalten" = nie
      */
-    private fun groupCandidates(
+    private fun computeJunk(resetSelection: Boolean) {
+        val cats = _junkCategories.value
+        val t = tuningStore.snapshot()
+        val model = personal
+        val out = ArrayList<Candidate>()
+        for (s in scored) {
+            val label = labels[s.item.id]
+            if (label == false) continue
+            val inCats = s.members.filter { it.category in cats && (it.score ?: 0f) > 0f }
+            val base = inCats.maxByOrNull { it.score ?: 0f }
+            val p = if (model != null && s.embedding != null) model.predict(s.embedding) else null
+            val score = when {
+                label == true -> 1f
+                base != null && p != null -> (1 - t.personalWeight) * (base.score ?: 0f) + t.personalWeight * p
+                base != null -> base.score ?: 0f
+                p != null && p >= t.junkShow -> p
+                else -> continue
+            }
+            val reasons = ArrayList<String>()
+            if (label == true) reasons += "✋ Von dir als unnütz markiert"
+            for (c in inCats.sortedByDescending { it.score ?: 0f }) {
+                reasons += "${c.category.emoji} ${c.category.title}: ${c.reasons.firstOrNull().orEmpty()}"
+            }
+            if (p != null) reasons += "🧠 Dein Training: ${Classifier.pct(p)} unnütz"
+            s.shield?.let { reasons += "🛡️ $it – nie vorausgewählt" }
+            val top = base?.category
+                ?: s.members.firstOrNull { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT }?.category
+                ?: Category.OTHER
+            val camera = Classifier.isCameraPhoto(s.item)
+            out += Candidate(
+                item = s.item,
+                category = top,
+                reasons = reasons,
+                importantReason = s.shield,
+                score = score,
+                preselect = score >= t.junkPreselect && s.shield == null && (t.cameraPreselect || !camera),
+            )
+        }
+        out.sortByDescending { it.score ?: 0f }
+
+        val before = _junk.value.map { it.item.id }.toSet()
+        _junk.value = out
+        val pre = out.filter { it.preselect }
+        _selected.value = if (resetSelection) {
+            pre.map { it.selKey }.toSet()
+        } else {
+            // Bisherige Auswahl behalten + Vorauswahl für neu dazugekommene Bilder.
+            val visible = (_candidates.value + out).map { it.selKey }.toSet()
+            (_selected.value intersect visible) + pre.filter { it.item.id !in before }.map { it.selKey }
+        }
+        _trainingQueue.value = buildTrainingQueue(cats, model)
+    }
+
+    /**
+     * Trainings-Vorschläge: Bilder, bei denen die App am unsichersten ist (Score nahe 50 %),
+     * aus allen Bereichen – auch Kamerafotos, damit sie lernt, was du wirklich behalten willst.
+     */
+    private fun buildTrainingQueue(cats: Set<Category>, model: PersonalModel?): List<MediaItem> =
+        scored.asSequence()
+            .filter { it.embedding != null && it.item.id !in labels }
+            .map { s ->
+                val base = s.members.filter { it.category in cats }.maxOfOrNull { it.score ?: 0f }
+                val p = s.embedding?.let { model?.predict(it) }
+                val uncertainty = when {
+                    p != null -> abs(p - 0.5f)
+                    base != null -> abs(base - 0.6f)
+                    else -> 0.45f // nicht in deinen Kategorien – ab und zu trotzdem fragen
+                }
+                s.item to uncertainty
+            }
+            .sortedBy { it.second }
+            .take(150)
+            .map { it.first }
+            .toList()
+
+    /**
+     * Doppelt & Serien + Speicherfresser als Zugehörigkeiten mit Unnütz-Sicherheit.
+     * Das "beste" Bild einer Gruppe (⭐) hat Sicherheit 0 – es wird nie als unnütz vorgeschlagen.
+     */
+    private fun groupMemberships(
         pool: List<MediaItem>,
-        embeds: Map<String, FloatArray>,
-        shield: Map<Long, String>,
+        embOf: Map<Long, FloatArray>,
         screenshots: List<MediaItem>,
         now: Long,
     ): List<Candidate> {
         val out = ArrayList<Candidate>()
-        fun add(item: MediaItem, cat: Category, reasons: List<String>, preselect: Boolean) {
-            val protectedBy = shield[item.id]
-            out += Candidate(
-                item, cat,
-                if (protectedBy != null) reasons + "🛡️ $protectedBy" else reasons,
-                importantReason = protectedBy,
-                preselect = preselect && protectedBy == null && !Classifier.isCameraPhoto(item),
-            )
-        }
 
         // 👯 / 🔁 Fast gleiche Bilder (über die Fingerabdrücke)
-        val withEmb = pool.mapNotNull { item -> embeds[EmbeddingStore.key(item)]?.let { item to it } }
+        val withEmb = pool.mapNotNull { item -> embOf[item.id]?.let { item to it } }
         val similar = Groups.similar(withEmb.map { it.second })
             .map { group -> group.map { withEmb[it] } }
             .sortedByDescending { it.size }
@@ -330,13 +418,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             val cat = if (items.count { Classifier.isMessenger(it) } >= 2) Category.FORWARDED else Category.DUPLICATES
             for ((item, emb) in members.sortedByDescending { it.first == best }) {
                 if (item == best) {
-                    add(item, cat, listOf("⭐ bestes von ${items.size} – behalten"), preselect = false)
+                    out += Candidate(item, cat, listOf("⭐ bestes von ${items.size} – behalten"), score = 0f)
                 } else {
                     val sim = Vec.dot(emb, bestEmb)
-                    add(
+                    out += Candidate(
                         item, cat,
                         listOf("${(sim * 100).roundToInt()} % gleich wie ⭐", "Gruppe mit ${items.size} Bildern"),
-                        preselect = sim >= Groups.IDENTICAL,
+                        score = if (sim >= Groups.IDENTICAL) 0.95f else 0.7f,
                     )
                 }
             }
@@ -347,9 +435,11 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             val best = Groups.best(run)
             val secs = ((run.last().timestampMs - run.first().timestampMs) / 1000).coerceAtLeast(1)
             for (item in run.sortedByDescending { it == best }) {
-                val reasons = if (item == best) listOf("⭐ schärfstes von ${run.size} (größte Datei)")
-                else listOf("${run.size} Fotos in $secs s")
-                add(item, Category.BURST, reasons, preselect = false)
+                out += if (item == best) {
+                    Candidate(item, Category.BURST, listOf("⭐ schärfstes von ${run.size} (größte Datei)"), score = 0f)
+                } else {
+                    Candidate(item, Category.BURST, listOf("${run.size} Fotos in $secs s"), score = 0.6f)
+                }
             }
         }
 
@@ -357,63 +447,72 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         for (run in Groups.runs(screenshots, 120_000, 3)) {
             val mins = ((run.last().timestampMs - run.first().timestampMs) / 60_000).coerceAtLeast(1)
             for (item in run) {
-                val old = now - item.timestampMs > TimeUnit.DAYS.toMillis(7)
-                add(item, Category.SCREENSHOT_SERIES, listOf("${run.size} Screenshots in $mins Min."), preselect = old)
+                val score = if (Classifier.isRecent(item, now)) 0.4f else 0.85f
+                out += Candidate(item, Category.SCREENSHOT_SERIES, listOf("${run.size} Screenshots in $mins Min."), score = score)
             }
         }
 
         // 🐘 Große Dateien
-        pool.filter { it.sizeBytes >= LARGE_BYTES }.sortedByDescending { it.sizeBytes }.forEach {
-            add(it, Category.LARGE, listOf("${it.sizeBytes / 1_000_000} MB"), preselect = false)
+        pool.filter { it.sizeBytes >= LARGE_BYTES }.forEach {
+            out += Candidate(it, Category.LARGE, listOf("${it.sizeBytes / 1_000_000} MB"), score = 0.4f)
         }
 
         // 🕰️ Alte Downloads
-        pool.filter { Classifier.isDownload(it) && now - it.timestampMs > TimeUnit.DAYS.toMillis(180) }
-            .sortedBy { it.timestampMs }
-            .forEach {
-                val months = (now - it.timestampMs) / TimeUnit.DAYS.toMillis(30)
-                add(it, Category.OLD_DOWNLOADS, listOf("$months Monate alt"), preselect = false)
-            }
+        pool.filter { Classifier.isDownload(it) && now - it.timestampMs > TimeUnit.DAYS.toMillis(180) }.forEach {
+            val months = (now - it.timestampMs) / TimeUnit.DAYS.toMillis(30)
+            out += Candidate(it, Category.OLD_DOWNLOADS, listOf("$months Monate alt"), score = 0.7f)
+        }
         return out
     }
 
-    private class Rebuilt(
-        val all: List<MediaItem>,
-        val candidates: List<Candidate>,
-        val queue: List<MediaItem>,
-        val positives: Int,
-        val negatives: Int,
-        val personalActive: Boolean,
-    )
+    // ---------- Unnütz-Kategorien ----------
+
+    fun setJunkCategory(category: Category, on: Boolean) {
+        val updated = if (on) _junkCategories.value + category else _junkCategories.value - category
+        _junkCategories.value = updated
+        junkPrefs.set(updated)
+        computeJunk(resetSelection = false)
+    }
 
     // ---------- Training & Feinjustierung ----------
 
-    /** Deine Antwort: ist das ein Meme? Wird sofort gespeichert. */
-    fun label(id: Long, isMeme: Boolean, applyNow: Boolean = false) {
-        labelStore.set(id, isMeme)
+    /**
+     * Deine Antwort zu einem Bild: unnütz oder behalten. Wird mit Fingerabdruck gespeichert.
+     * "Behalten" heißt hier nur "nicht unnütz" – das Bild bleibt in den Kategorien sichtbar.
+     */
+    fun label(id: Long, junk: Boolean, applyNow: Boolean = false) {
+        addLabels(listOf(id), junk)
         _trainingQueue.update { q -> q.filter { it.id != id } }
-        _trainingStats.update {
-            if (isMeme) it.copy(positives = it.positives + 1) else it.copy(negatives = it.negatives + 1)
-        }
         if (applyNow) {
-            rebuild(resetSelection = false)
-            _message.value = if (isMeme) "Gemerkt: Meme 😂" else "Gemerkt: kein Meme 🙅"
+            computeJunk(resetSelection = false)
+            _message.value = if (junk) "Gemerkt: unnütz 🗑️" else "Gemerkt: behalten 💚"
         }
     }
 
-    /** Trainiert das persönliche Modell neu und sortiert alles neu ein. */
+    private fun addLabels(ids: List<Long>, junk: Boolean) {
+        val byId = scored.associateBy { it.item.id }
+        val examples = ids.mapNotNull { id ->
+            byId[id]?.embedding?.let { id to TrainingStore.Example(junk, it) }
+        }
+        if (examples.isEmpty()) return
+        trainingStore.add(examples)
+        labels = labels + examples.map { it.first to junk }
+        _trainingStats.value = TrainingStats(labels.count { it.value }, labels.count { !it.value }, personal != null)
+    }
+
+    /** Trainiert das persönliche Modell neu und berechnet alle Scores neu. */
     fun applyTraining() {
         rebuild(resetSelection = true)
         val s = _trainingStats.value
-        _message.value = if (s.positives >= PersonalModel.MIN_PER_CLASS && s.negatives >= PersonalModel.MIN_PER_CLASS) {
-            "Dein persönliches Modell ist aktiv 🧠 (${s.positives} Memes / ${s.negatives} keine)"
+        _message.value = if (s.junk >= PersonalModel.MIN_PER_CLASS && s.keep >= PersonalModel.MIN_PER_CLASS) {
+            "Dein persönliches Modell ist aktiv 🧠 (${s.junk} unnütz / ${s.keep} behalten)"
         } else {
             "Noch mind. ${PersonalModel.MIN_PER_CLASS} Beispiele je Sorte fürs eigene Modell – deine Antworten zählen aber schon"
         }
     }
 
     fun resetTraining() {
-        labelStore.reset()
+        trainingStore.reset()
         rebuild(resetSelection = true)
         _message.value = "Training zurückgesetzt"
     }
@@ -421,11 +520,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     fun tuning(): Tuning = tuningStore.snapshot()
 
     fun updateTuning(t: Tuning) {
-        tuningStore.memeShow = t.memeShow
-        tuningStore.memePreselect = t.memePreselect
-        tuningStore.minTextChars = t.minTextChars
-        tuningStore.personalWeight = t.personalWeight
-        rebuild(resetSelection = true)
+        tuningStore.save(t)
+        rebuild(resetSelection = true) // Meme-Schwellen ändern die Zugehörigkeiten
     }
 
     fun resetTuning() {
@@ -452,36 +548,18 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun trashSelected(list: List<Candidate>) = trash(selectedIds(list))
 
-    // ---------- Unnötige Bilder ----------
-
-    private val junkPrefs = JunkPrefs(app)
-    private val _junkCategories = MutableStateFlow(junkPrefs.categories())
-    /** Was du als "unnötig" angehakt hast. */
-    val junkCategories: StateFlow<Set<Category>> = _junkCategories.asStateFlow()
-
-    fun setJunkCategory(category: Category, on: Boolean) {
-        val updated = if (on) _junkCategories.value + category else _junkCategories.value - category
-        _junkCategories.value = updated
-        junkPrefs.set(updated)
-    }
-
-    /** Bild-IDs, die in dieser Kategorie angehakt sind. */
-    fun selectedIn(category: Category): List<Long> {
-        val sel = _selected.value
-        return _candidates.value.filter { it.category == category && it.selKey in sel }.map { it.item.id }
-    }
-
     // ---------- Behalten ----------
 
-    /** Ausgewählte Bilder einer Kategorie merken und aus der Liste nehmen. */
+    /** Behalten: nie wieder vorschlagen – und als Beispiel "nicht unnütz" fürs Training. */
     fun keep(ids: List<Long>) {
         if (ids.isEmpty()) return
+        addLabels(ids, junk = false)
         keepStore.keep(ids)
         removeFromList(ids.toSet())
         _message.value = if (ids.size == 1) {
-            "Wird nie wieder vorgeschlagen 🤝"
+            "Behalten 💚 – die App merkt sich das"
         } else {
-            "${ids.size} Bilder werden nie wieder vorgeschlagen 🤝"
+            "${ids.size} Bilder behalten 💚 – die App merkt sich das"
         }
     }
 
@@ -496,7 +574,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     fun setFolderExcluded(path: String, excluded: Boolean) {
         exclusions.set(path, excluded)
         if (excluded) {
-            removeFromList(_candidates.value.filter { exclusions.isExcluded(it.item) }.map { it.item.id }.toSet())
+            removeFromList(scored.filter { exclusions.isExcluded(it.item) }.map { it.item.id }.toSet())
             updateFolders()
         } else {
             rebuild(resetSelection = false)
@@ -538,7 +616,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         currentChunk = next
-        val byId = _candidates.value.associateBy { it.item.id }
+        val byId = scored.associateBy { it.item.id }
         val uris = next.mapNotNull { byId[it]?.item?.uri }
         val request = MediaStore.createTrashRequest(getApplication<Application>().contentResolver, uris, true)
         _pendingRequest.value = request.intentSender
@@ -552,6 +630,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     fun onTrashResult(approved: Boolean) {
         if (approved) {
             trashedThisRun += currentChunk.size
+            // Lernen nebenbei: Was du löschst, ist für dich unnütz.
+            addLabels(currentChunk, junk = true)
             removeFromList(currentChunk.toSet())
             launchNextChunk()
         } else {
@@ -570,7 +650,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun removeFromList(ids: Set<Long>) {
+        scored = scored.filter { it.item.id !in ids }
         _candidates.update { list -> list.filter { it.item.id !in ids } }
+        _junk.update { list -> list.filter { it.item.id !in ids } }
         _selected.update { sel -> sel.filterNot { selKeyItemId(it) in ids }.toSet() }
     }
 

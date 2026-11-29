@@ -1,8 +1,31 @@
 # MemeSweep 🧹
 
-Android-App (Ziel: Samsung Galaxy S25), die die Galerie nach Memes und unwichtigen Screenshots
-durchsucht und sie nach Bestätigung in den Papierkorb verschiebt. Alles läuft **auf dem Gerät**,
-es wird nichts hochgeladen.
+Android-App (Ziel: Samsung Galaxy S25), die **unnütze Bilder** in der Galerie findet und sie nach
+Bestätigung in den Papierkorb verschiebt. Was unnütz ist, bestimmst du selbst: über Kategorien
+und über dein Training. Alles läuft **auf dem Gerät**, es wird nichts hochgeladen.
+
+## Konzept (seit 0.8.0): der Unnütz-Score
+
+Jedes Bild bekommt einen Unnütz-Score zwischen 0 und 1. Die Startseite zeigt alle unnützen Bilder
+in einer Liste, sortiert nach diesem Score und jeweils mit Begründung.
+
+1. **Kategorien** (`Classifier.memberships` + `Groups`): Jedes Bild gehört zu 0 bis n Kategorien,
+   jeweils mit einer Unnütz-Sicherheit. Beispiele: alter Screenshot 0,85; fast identische Kopie
+   0,95; Meme gleich Meme-Score, ohne Text höchstens 0,6; Inhalts-Klassen gleich
+   Zero-Shot-Wahrscheinlichkeit; das ⭐-beste Bild einer Gruppe 0.
+2. **Angehakte Kategorien** (`JunkPrefs`): Die Basis ist die höchste Sicherheit unter den
+   Kategorien, die du als unnütz angehakt hast. Memes sind nur eine davon.
+3. **Persönliches Modell** (`PersonalModel`, logistische Regression auf den MobileCLIP-Embeddings):
+   Es wird mit der Basis gemischt (Gewicht einstellbar) und schlägt ab einer eigenen Schwelle auch
+   Bilder außerhalb der angehakten Kategorien vor.
+4. **Trainingsdaten** (`TrainingStore`, mit gespeichertem Embedding, damit auch gelöschte Bilder
+   weiter zählen) kommen aus dem Trainings-Modus („unnütz/behalten“), aus der Vorschau und
+   **automatisch** aus jeder Löschung (unnütz) und jedem „Behalten“ (wichtig).
+5. **Vorauswahl** nur in der Unnütz-Liste: ab der Vorauswahl-Schwelle (Standard 85 %), nie bei
+   Schutz-Gründen (QR-Code, Ausweis, Kind) und bei Kamerafotos nur, wenn das erlaubt ist.
+
+`rebuild()` (Sekunden) ordnet Kategorien zu und trainiert das Modell. `computeJunk()`
+(Millisekunden) berechnet die Scores neu, so wirkt jedes Häkchen sofort.
 
 ## Stand: Phase 1 (MVP)
 
@@ -76,6 +99,8 @@ private Builds. Damit lässt sich jede neue Version einfach drüberinstallieren.
 ## Roadmap
 
 1. ✅ MVP: Heuristiken, Prüf-Raster, Papierkorb
-2. ✅ KI-Meme-Erkennung (Zero-Shot), ⏳ später ein trainierter Klassifikator auf den Embeddings
-3. ⏳ Wichtig-Schutz: OCR (ML Kit Text Recognition), Keywords (Rechnung, IBAN, Boarding …), Gemini Nano
-4. ⏳ Polish: Swipe-Modus, Duplikate, Hintergrund-Scan (WorkManager), Room-Cache
+2. ✅ KI: Zero-Shot für Memes und Inhalte, Fingerabdrücke, Hintergrund-Scan
+3. ✅ Duplikate & Serien, Speicherfresser, Selbst-Update
+4. ✅ 0.8.0: Unnütz-Score mit persönlichem Modell, das beim Benutzen mitlernt
+5. ⏳ Gesichtserkennung: bestimmte Personen schützen oder finden, „Augen zu“
+6. ⏳ Wichtig-Schutz per OCR-Keywords (Rechnung, IBAN, Boarding …)

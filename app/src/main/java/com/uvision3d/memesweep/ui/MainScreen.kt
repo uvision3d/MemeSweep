@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,19 +22,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,7 +54,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -77,6 +75,7 @@ private enum class Screen { HOME, REVIEW, JUNK, FOLDERS, TRAINING, TUNING }
 fun MainScreen(vm: ScanViewModel) {
     val scanState by vm.scanState.collectAsStateWithLifecycle()
     val candidates by vm.candidates.collectAsStateWithLifecycle()
+    val junk by vm.junk.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
@@ -107,6 +106,7 @@ fun MainScreen(vm: ScanViewModel) {
 
     val back = { screen = Screen.HOME }
     if (screen != Screen.HOME) BackHandler { back() }
+    val markJunk: (Candidate) -> Unit = { vm.label(it.item.id, junk = true, applyNow = true) }
 
     when (screen) {
         Screen.FOLDERS -> FoldersScreen(folders, onBack = back, onToggle = vm::setFolderExcluded)
@@ -114,7 +114,7 @@ fun MainScreen(vm: ScanViewModel) {
             queue = queue,
             stats = stats,
             snackbar = snackbar,
-            onLabel = { id, isMeme -> vm.label(id, isMeme) },
+            onLabel = { id, isJunk -> vm.label(id, isJunk) },
             onDone = { vm.applyTraining(); back() },
             onReset = vm::resetTraining,
         )
@@ -126,7 +126,7 @@ fun MainScreen(vm: ScanViewModel) {
         )
         Screen.REVIEW -> {
             val cat = openCategory ?: Category.MEME
-            val list = candidates.filter { it.category == cat }
+            val list = remember(candidates, cat) { candidates.filter { it.category == cat } }
             ReviewScreen(
                 title = "${cat.emoji} ${cat.title}",
                 candidates = list,
@@ -139,42 +139,36 @@ fun MainScreen(vm: ScanViewModel) {
                 onTrash = { vm.trashSelected(list) },
                 onKeepOne = { vm.keep(listOf(it.item.id)) },
                 onExcludeFolder = vm::excludeFolderOf,
-                onLabelMeme = { cand, isMeme -> vm.label(cand.item.id, isMeme, applyNow = true) },
+                onMarkJunk = markJunk,
+                emptyText = "Keine Bilder in dieser Kategorie ✨",
             )
         }
-        Screen.JUNK -> {
-            // Alle Bilder aus den angehakten Kategorien, jedes Bild nur einmal, neueste zuerst.
-            val list = remember(candidates, junkCategories) {
-                candidates.filter { it.category in junkCategories }
-                    .distinctBy { it.item.id }
-                    .sortedByDescending { it.item.timestampMs }
-            }
-            ReviewScreen(
-                title = "🗑️ Unnötige Bilder",
-                candidates = list,
-                selected = selected,
-                snackbar = snackbar,
-                onBack = back,
-                onToggle = vm::toggle,
-                onSelectAll = { vm.selectAll(list, it) },
-                onKeep = { vm.keepSelected(list) },
-                onTrash = { vm.trashSelected(list) },
-                onKeepOne = { vm.keep(listOf(it.item.id)) },
-                onExcludeFolder = vm::excludeFolderOf,
-                onLabelMeme = { cand, isMeme -> vm.label(cand.item.id, isMeme, applyNow = true) },
-                emptyText = if (junkCategories.isEmpty()) "Hak oben an, was für dich unnötig ist ☝️" else "Nichts gefunden ✨",
-                header = {
-                    JunkFilter(
-                        selected = junkCategories,
-                        counts = candidates.groupingBy { it.category }.eachCount(),
-                        onToggle = vm::setJunkCategory,
-                    )
-                },
-            )
-        }
+        Screen.JUNK -> ReviewScreen(
+            title = "🗑️ Unnütze Bilder",
+            candidates = junk,
+            selected = selected,
+            snackbar = snackbar,
+            onBack = back,
+            onToggle = vm::toggle,
+            onSelectAll = { vm.selectAll(junk, it) },
+            onKeep = { vm.keepSelected(junk) },
+            onTrash = { vm.trashSelected(junk) },
+            onKeepOne = { vm.keep(listOf(it.item.id)) },
+            onExcludeFolder = vm::excludeFolderOf,
+            onMarkJunk = markJunk,
+            emptyText = if (junkCategories.isEmpty()) "Hak oben an, was für dich unnütz ist ☝️" else "Nichts Unnützes gefunden ✨",
+            header = {
+                JunkFilter(
+                    selected = junkCategories,
+                    counts = remember(candidates) { candidates.groupingBy { it.category }.eachCount() },
+                    onToggle = vm::setJunkCategory,
+                )
+            },
+        )
         Screen.HOME -> HomeScreen(
             scanState = scanState,
             candidates = candidates,
+            junk = junk,
             selected = selected,
             stats = stats,
             snackbar = snackbar,
@@ -196,6 +190,7 @@ fun MainScreen(vm: ScanViewModel) {
 private fun HomeScreen(
     scanState: ScanState,
     candidates: List<Candidate>,
+    junk: List<Candidate>,
     selected: Set<Long>,
     stats: TrainingStats,
     snackbar: SnackbarHostState,
@@ -213,7 +208,7 @@ private fun HomeScreen(
     var canManage by remember { mutableStateOf(MediaStore.canManageMedia(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canManage = MediaStore.canManageMedia(context) }
     var menuOpen by remember { mutableStateOf(false) }
-    val byCategory = remember(candidates) { candidates.groupBy { it.category } }
+    val counts = remember(candidates) { candidates.groupingBy { it.category }.eachCount() }
 
     Scaffold(
         topBar = {
@@ -237,7 +232,7 @@ private fun HomeScreen(
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("🎯 Meme-Training") },
+                            text = { Text("🎯 Training") },
                             onClick = { menuOpen = false; onNavigate(Screen.TRAINING) },
                         )
                         DropdownMenuItem(
@@ -270,23 +265,28 @@ private fun HomeScreen(
             if (update !is UpdateState.None) {
                 item { UpdateCard(update, installedVersion, onInstallUpdate) }
             }
-            item { SummaryCard(scanState, candidates, selected) }
+            item {
+                JunkHero(
+                    scanState = scanState,
+                    junk = junk,
+                    selected = selected,
+                    onOpen = { onNavigate(Screen.JUNK) },
+                )
+            }
 
-            // Während eines Re-Scans bleiben die bisherigen Ergebnisse sichtbar.
             if (scanState is ScanState.Done || candidates.isNotEmpty()) {
-                item { JunkCard(onOpen = { onNavigate(Screen.JUNK) }) }
-                item { TrainingCard(stats, onTrain = { onNavigate(Screen.TRAINING) }, onTune = { onNavigate(Screen.TUNING) }) }
+                item {
+                    TrainingCard(stats, onTrain = { onNavigate(Screen.TRAINING) }, onTune = { onNavigate(Screen.TUNING) })
+                }
+                item {
+                    Text(
+                        "Stöbern nach Kategorie",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
                 for (group in Group.entries) {
-                    item {
-                        Text(group.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
-                    }
-                    if (group == Group.CONTENT) {
-                        item { ContentChips(byCategory, onOpen) }
-                    } else {
-                        items(Category.entries.filter { it.group == group }) { category ->
-                            CategoryCard(category, byCategory[category].orEmpty(), selected) { onOpen(category) }
-                        }
-                    }
+                    item { CategoryChips(group, counts, onOpen) }
                 }
             }
 
@@ -314,9 +314,8 @@ private fun HomeScreen(
 
             item {
                 Text(
-                    "🛡️ Favoriten werden nie angezeigt. Bilder mit QR-/Barcodes (Tickets, Bordkarten) " +
-                        "und Screenshots der letzten 7 Tage werden nie vorausgewählt. In „Nach Inhalt“ " +
-                        "ist nie etwas vorausgewählt.",
+                    "🛡️ Favoriten werden nie angezeigt. Bilder mit QR-/Barcode, Ausweise und Kinderfotos " +
+                        "werden nie vorausgewählt. Kamerafotos nur, wenn du es beim Feinjustieren erlaubst.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -325,67 +324,67 @@ private fun HomeScreen(
     }
 }
 
-/** Inhalts-Kategorien kompakt als Chips (sonst wird die Startseite ewig lang). */
-@OptIn(ExperimentalLayoutApi::class)
+/** Die Hauptkarte: Scan-Fortschritt bzw. wie viel Unnützes gefunden wurde. */
 @Composable
-private fun ContentChips(byCategory: Map<Category, List<Candidate>>, onOpen: (Category) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Category.entries.filter { it.group == Group.CONTENT }.forEach { cat ->
-            val n = byCategory[cat]?.size ?: 0
-            AssistChip(
-                onClick = { onOpen(cat) },
-                enabled = n > 0,
-                label = { Text("${cat.emoji} ${cat.title} ($n)") },
-            )
+private fun JunkHero(scanState: ScanState, junk: List<Candidate>, selected: Set<Long>, onOpen: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            if (scanState is ScanState.Scanning) {
+                Text(scanState.phase, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
+                if (scanState.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { scanState.done.toFloat() / scanState.total },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "${scanState.done} / ${scanState.total} · läuft auch im Hintergrund weiter",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            if (scanState is ScanState.Idle && junk.isEmpty()) {
+                Text("Wird sortiert…")
+            } else {
+                JunkSummary(scanState, junk, selected, onOpen)
+            }
         }
     }
 }
 
 @Composable
-private fun JunkCard(onOpen: () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("🗑️", style = MaterialTheme.typography.headlineLarge)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Unnötige Bilder finden", style = MaterialTheme.typography.titleMedium)
+private fun JunkSummary(scanState: ScanState, junk: List<Candidate>, selected: Set<Long>, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    Column {
+            val total = junk.sumOf { it.item.sizeBytes }
+            val sel = junk.filter { it.selKey in selected }
+            Text("🗑️ ${junk.size} unnütze Bilder", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "${Formatter.formatShortFileSize(context, total)} insgesamt · " +
+                    "${sel.size} vorausgewählt (${Formatter.formatShortFileSize(context, sel.sumOf { it.item.sizeBytes })})",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (scanState is ScanState.Done) {
                 Text(
-                    "Du entscheidest, was unnötig ist: z. B. Natur, Essen, Autos, Fehlfotos – alles in einer Liste.",
+                    "von ${scanState.totalImages} Bildern in der Galerie",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-        }
-    }
-}
-
-/** Häkchen-Chips: welche Kategorien gelten als "unnötig". */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun JunkFilter(selected: Set<Category>, counts: Map<Category, Int>, onToggle: (Category, Boolean) -> Unit) {
-    Column(Modifier.padding(8.dp)) {
-        Text("Was ist für dich unnötig?", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Wird gespeichert. Angehakt ist nur, was schon in den Kategorien ausgewählt war " +
-                "(z. B. sichere Memes) – tippe Bilder an oder nutze „Alle“.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        for (group in Group.entries) {
-            Text(group.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Category.entries.filter { it.group == group }.forEach { cat ->
-                    val on = cat in selected
-                    FilterChip(
-                        selected = on,
-                        onClick = { onToggle(cat, !on) },
-                        label = { Text("${cat.emoji} ${cat.title} (${counts[cat] ?: 0})") },
-                    )
-                }
-            }
-        }
+            Button(
+                onClick = onOpen,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) { Text("Ansehen & aufräumen") }
     }
 }
 
@@ -396,12 +395,14 @@ private fun TrainingCard(stats: TrainingStats, onTrain: () -> Unit, onTune: () -
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("🧠 Bring der KI deinen Humor bei", style = MaterialTheme.typography.titleMedium)
+            Text("🧠 Bring der App bei, was für dich unnütz ist", style = MaterialTheme.typography.titleMedium)
             Text(
                 if (stats.personalActive) {
-                    "Dein persönliches Modell ist aktiv (${stats.positives} Memes / ${stats.negatives} keine)."
+                    "Dein persönliches Modell ist aktiv (${stats.junk} unnütz / ${stats.keep} behalten). " +
+                        "Jedes Löschen und Behalten macht es besser."
                 } else {
-                    "Sag bei ein paar Bildern „Meme“ oder „kein Meme“ – ab 5 pro Sorte lernt die App mit."
+                    "Sag bei ein paar Bildern „unnütz“ oder „behalten“ – ab 5 pro Sorte lernt die App mit. " +
+                        "Löschen und Behalten zählen automatisch mit (${stats.junk} / ${stats.keep})."
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -413,76 +414,48 @@ private fun TrainingCard(stats: TrainingStats, onTrain: () -> Unit, onTune: () -
     }
 }
 
+/** Kategorien einer Gruppe als Chips – zum Stöbern. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SummaryCard(scanState: ScanState, candidates: List<Candidate>, selected: Set<Long>) {
-    val context = LocalContext.current
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-    ) {
-        Column(Modifier.padding(20.dp)) {
-            when (scanState) {
-                is ScanState.Idle -> Text("Wird sortiert…")
-                is ScanState.Scanning -> {
-                    Text(scanState.phase, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
-                    if (scanState.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { scanState.done.toFloat() / scanState.total },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "${scanState.done} / ${scanState.total} · läuft auch im Hintergrund weiter",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                }
-                is ScanState.Done -> {
-                    val bytes = candidates.filter { it.selKey in selected }
-                        .distinctBy { it.item.id }
-                        .sumOf { it.item.sizeBytes }
-                    Text(
-                        Formatter.formatShortFileSize(context, bytes),
-                        style = MaterialTheme.typography.displaySmall,
-                    )
-                    Text("können weg (aktuelle Auswahl)")
-                    Spacer(Modifier.height(8.dp))
-                    Text("${scanState.totalImages} Bilder in der Galerie", style = MaterialTheme.typography.bodySmall)
-                }
+private fun CategoryChips(group: Group, counts: Map<Category, Int>, onOpen: (Category) -> Unit) {
+    Column {
+        Text(group.title, style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Category.entries.filter { it.group == group }.forEach { cat ->
+                val n = counts[cat] ?: 0
+                AssistChip(
+                    onClick = { onOpen(cat) },
+                    enabled = n > 0,
+                    label = { Text("${cat.emoji} ${cat.title} ($n)") },
+                )
             }
         }
     }
 }
 
+/** Häkchen-Chips: welche Kategorien gelten als "unnütz". */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryCard(
-    category: Category,
-    list: List<Candidate>,
-    selected: Set<Long>,
-    onClick: () -> Unit,
-) {
-    val context = LocalContext.current
-    val size = Formatter.formatShortFileSize(context, list.sumOf { it.item.sizeBytes })
-    val sel = list.count { it.selKey in selected }
-    val important = list.count { it.importantReason != null }
-    Card(Modifier.fillMaxWidth().clickable(enabled = list.isNotEmpty(), onClick = onClick)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(category.emoji, style = MaterialTheme.typography.headlineLarge)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(category.title, style = MaterialTheme.typography.titleMedium)
-                Text(if (sel > 0) "${list.size} Bilder · $size · $sel ausgewählt" else "${list.size} Bilder · $size")
-                if (important > 0) {
-                    Text("🛡️ $important mit QR-/Barcode geschützt", style = MaterialTheme.typography.bodySmall)
+fun JunkFilter(selected: Set<Category>, counts: Map<Category, Int>, onToggle: (Category, Boolean) -> Unit) {
+    Column(Modifier.padding(8.dp)) {
+        Text("Was ist für dich unnütz?", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Sortiert nach Unnütz-Score. Dein Training schlägt zusätzlich Bilder außerhalb dieser Kategorien vor. " +
+                "Lang drücken = Vorschau mit Begründung.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (group in Group.entries) {
+            Text(group.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Category.entries.filter { it.group == group && !it.protect }.forEach { cat ->
+                    val on = cat in selected
+                    FilterChip(
+                        selected = on,
+                        onClick = { onToggle(cat, !on) },
+                        label = { Text("${cat.emoji} ${cat.title} (${counts[cat] ?: 0})") },
+                    )
                 }
-                Text(
-                    category.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

@@ -177,7 +177,16 @@ private fun HomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("MemeSweep 🧹") },
+                title = {
+                    Column {
+                        Text("MemeSweep 🧹")
+                        Text(
+                            "v$installedVersion",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = onRescan, enabled = scanState !is ScanState.Scanning) {
                         Icon(Icons.Default.Refresh, contentDescription = "Neu scannen")

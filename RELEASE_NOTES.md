@@ -1,18 +1,5 @@
-**Neu in 0.7.0** – 20 neue Kategorien 🎉
+**Neu in 0.7.1** – Update-Fix 🔧
+- Fix: Updates übers Update-Menü schlugen ab dem zweiten Mal mit `INSTALL_FAILED_ABORTED` fehl. Jetzt kommt immer der normale „Aktualisieren?“-Dialog.
+- Fehler beim Update stehen jetzt vollständig in der Update-Karte
 
-👯 **Doppelt & Serien**
-- Doppelte & fast gleiche Bilder – ⭐ markiert das beste, fast identische Kopien sind vorausgewählt
-- Mehrfach weitergeleitet – dasselbe Bild in mehreren Chats
-- Serienbilder – viele Kamerafotos in wenigen Sekunden
-- Screenshot-Serien
-
-💾 **Speicherfresser**
-- Große Dateien (ab 6 MB) und alte Downloads (älter als 6 Monate)
-
-🔍 **Neue Inhalts-Kategorien**
-- Produkte & Shopping, Merkfotos, Gym & Körper, Outfits & Mode, Party & Nachtleben, Gaming, Belege & Kassenzettel, Zeichnungen & Cartoons, Hintergrundbilder, Himmel & Sonnenuntergänge, Wohnung & Möbel
-- 🛡️ Ausweise & Karten und 👶 Kinder sind Schutz-Kategorien – solche Bilder werden nirgends vorausgewählt
-
-Alles auch in „Unnötige Bilder“ anhakbar. Kein neuer Scan nötig.
-
-Enthält auch alles aus 0.6.0: 🗑️ „Unnötige Bilder“ mit frei anhakbaren Kategorien, Fehlfotos, Dokumente, abfotografierte Bildschirme, Tiere.
+Enthält alles aus 0.7.0: 👯 Doppelte & Serien, 💾 Speicherfresser, 13 neue Inhalts-Kategorien, 🛡️ Schutz für Ausweise & Kinder – und aus 0.6.0: 🗑️ „Unnötige Bilder“.

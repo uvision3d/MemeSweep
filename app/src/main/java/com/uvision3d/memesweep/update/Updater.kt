@@ -101,8 +101,11 @@ class Updater(private val context: Context) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
+            // Immer mit Bestätigungsdialog: Eine *stille* Selbst-Aktualisierung (USER_ACTION_NOT_REQUIRED)
+            // brechen manche Hersteller-ROMs mit INSTALL_FAILED_ABORTED ab – sobald die App ihr eigener
+            // "Installer" ist (also ab dem zweiten Update übers Update-Menü). Das war der Bug in ≤ 0.7.0.
             if (Build.VERSION.SDK_INT >= 31) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
         val sessionId = installer.createSession(params)
@@ -125,6 +128,21 @@ class Updater(private val context: Context) {
 
     companion object {
         private const val LATEST_URL = "https://api.github.com/repos/uvision3d/memesweep/releases/latest"
+        private const val PREFS = "updater"
+        private const val KEY_ERROR = "last_error"
+
+        /** Fehler vom System-Installer merken, damit die App ihn vollständig anzeigen kann. */
+        fun saveLastError(context: Context, message: String) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ERROR, message).apply()
+
+        fun clearLastError(context: Context) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_ERROR).apply()
+
+        /** Liest und löscht den letzten Installationsfehler. */
+        fun takeLastError(context: Context): String? {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            return prefs.getString(KEY_ERROR, null)?.also { prefs.edit().remove(KEY_ERROR).apply() }
+        }
 
         /** "0.10.0" > "0.9.1" – Zahlen-weise vergleichen. */
         fun isNewer(candidate: String, installed: String): Boolean {
@@ -153,10 +171,19 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
                 confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit // App wird neu gestartet
+            PackageInstaller.STATUS_SUCCESS -> Updater.clearLastError(context)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // Meist: Bestätigungsdialog mit "Abbrechen" geschlossen – kann aber auch vom System kommen.
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                Updater.saveLastError(
+                    context,
+                    "Abgebrochen" + (msg?.let { ": $it" } ?: "") + " – tippe nochmal auf „Jetzt updaten“.",
+                )
+            }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Fehler $status"
-                Toast.makeText(context, "Update fehlgeschlagen: $msg", Toast.LENGTH_LONG).show()
+                Updater.saveLastError(context, msg)
+                Toast.makeText(context, "Update fehlgeschlagen – Details in der Update-Karte", Toast.LENGTH_LONG).show()
             }
         }
     }

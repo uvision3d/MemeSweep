@@ -100,6 +100,11 @@ fun MainScreen(vm: ScanViewModel) {
         }
     }
 
+    // Nach dem Installer-Dialog zurück in der App → Update-Status (inkl. evtl. Fehler) neu laden.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (update !is UpdateState.Downloading) vm.checkForUpdate(manual = false)
+    }
+
     val back = { screen = Screen.HOME }
     if (screen != Screen.HOME) BackHandler { back() }
 

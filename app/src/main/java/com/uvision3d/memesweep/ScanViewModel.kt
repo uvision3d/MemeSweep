@@ -155,7 +155,12 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val release = updater.checkForUpdate()
-                _update.value = if (release != null) UpdateState.Available(release) else UpdateState.None
+                val lastError = Updater.takeLastError(getApplication())
+                _update.value = when {
+                    release != null && lastError != null -> UpdateState.Failed(release, lastError)
+                    release != null -> UpdateState.Available(release)
+                    else -> UpdateState.None
+                }
                 if (release == null && manual) {
                     _message.value = "Du hast die neueste Version (${updater.installedVersion()}) ✅"
                 }

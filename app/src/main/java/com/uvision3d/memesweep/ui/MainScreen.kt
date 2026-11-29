@@ -4,15 +4,16 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.MediaStore
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,8 +60,13 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.uvision3d.memesweep.ScanState
 import com.uvision3d.memesweep.ScanViewModel
+import com.uvision3d.memesweep.TrainingStats
 import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.Category
+import com.uvision3d.memesweep.data.Group
+import com.uvision3d.memesweep.data.selKey
+
+private enum class Screen { HOME, REVIEW, FOLDERS, TRAINING, TUNING }
 
 @Composable
 fun MainScreen(vm: ScanViewModel) {
@@ -68,8 +75,10 @@ fun MainScreen(vm: ScanViewModel) {
     val selected by vm.selected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
+    val queue by vm.trainingQueue.collectAsStateWithLifecycle()
+    val stats by vm.trainingStats.collectAsStateWithLifecycle()
+    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
-    var showFolders by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     // Für die Fortschritts-Benachrichtigung des Hintergrund-Scans (Android 13+).
@@ -84,36 +93,53 @@ fun MainScreen(vm: ScanViewModel) {
         }
     }
 
-    val cat = openCategory
-    if (showFolders) {
-        BackHandler { showFolders = false }
-        FoldersScreen(folders, onBack = { showFolders = false }, onToggle = vm::setFolderExcluded)
-    } else if (cat != null) {
-        BackHandler { openCategory = null }
-        ReviewScreen(
-            category = cat,
-            candidates = candidates.filter { it.category == cat },
-            selected = selected,
+    val back = { screen = Screen.HOME }
+    if (screen != Screen.HOME) BackHandler { back() }
+
+    when (screen) {
+        Screen.FOLDERS -> FoldersScreen(folders, onBack = back, onToggle = vm::setFolderExcluded)
+        Screen.TRAINING -> TrainingScreen(
+            queue = queue,
+            stats = stats,
             snackbar = snackbar,
-            onBack = { openCategory = null },
-            onToggle = vm::toggle,
-            onSelectAll = { vm.selectAll(cat, it) },
-            onKeep = { vm.keepSelected(cat) },
-            onTrash = { vm.trashSelected(cat) },
-            onKeepOne = { vm.keep(listOf(it.item.id)) },
-            onExcludeFolder = vm::excludeFolderOf,
+            onLabel = { id, isMeme -> vm.label(id, isMeme) },
+            onDone = { vm.applyTraining(); back() },
+            onReset = vm::resetTraining,
         )
-    } else {
-        HomeScreen(
+        Screen.TUNING -> TuningScreen(
+            initial = vm.tuning(),
+            onBack = back,
+            onApply = { vm.updateTuning(it); back() },
+            onReset = { vm.resetTuning(); back() },
+        )
+        Screen.REVIEW -> {
+            val cat = openCategory ?: Category.MEME
+            ReviewScreen(
+                category = cat,
+                candidates = candidates.filter { it.category == cat },
+                selected = selected,
+                snackbar = snackbar,
+                onBack = back,
+                onToggle = vm::toggle,
+                onSelectAll = { vm.selectAll(cat, it) },
+                onKeep = { vm.keepSelected(cat) },
+                onTrash = { vm.trashSelected(cat) },
+                onKeepOne = { vm.keep(listOf(it.item.id)) },
+                onExcludeFolder = vm::excludeFolderOf,
+                onLabelMeme = { cand, isMeme -> vm.label(cand.item.id, isMeme, applyNow = true) },
+            )
+        }
+        Screen.HOME -> HomeScreen(
             scanState = scanState,
             candidates = candidates,
             selected = selected,
+            stats = stats,
             snackbar = snackbar,
             onRescan = vm::scan,
             onResetKept = vm::resetKept,
             keptCount = vm.keptCount(),
-            onOpen = { openCategory = it },
-            onFolders = { showFolders = true },
+            onOpen = { openCategory = it; screen = Screen.REVIEW },
+            onNavigate = { screen = it },
         )
     }
 }
@@ -124,17 +150,19 @@ private fun HomeScreen(
     scanState: ScanState,
     candidates: List<Candidate>,
     selected: Set<Long>,
+    stats: TrainingStats,
     snackbar: SnackbarHostState,
     onRescan: () -> Unit,
     onResetKept: () -> Unit,
     keptCount: Int,
     onOpen: (Category) -> Unit,
-    onFolders: () -> Unit,
+    onNavigate: (Screen) -> Unit,
 ) {
     val context = LocalContext.current
     var canManage by remember { mutableStateOf(MediaStore.canManageMedia(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canManage = MediaStore.canManageMedia(context) }
     var menuOpen by remember { mutableStateOf(false) }
+    val byCategory = remember(candidates) { candidates.groupBy { it.category } }
 
     Scaffold(
         topBar = {
@@ -149,8 +177,16 @@ private fun HomeScreen(
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
+                            text = { Text("🎯 Meme-Training") },
+                            onClick = { menuOpen = false; onNavigate(Screen.TRAINING) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("🎚️ Feinjustieren") },
+                            onClick = { menuOpen = false; onNavigate(Screen.TUNING) },
+                        )
+                        DropdownMenuItem(
                             text = { Text("📁 Ordner ausschließen") },
-                            onClick = { menuOpen = false; onFolders() },
+                            onClick = { menuOpen = false; onNavigate(Screen.FOLDERS) },
                         )
                         DropdownMenuItem(
                             text = { Text("Behalten-Liste leeren ($keptCount)") },
@@ -164,16 +200,21 @@ private fun HomeScreen(
     ) { pad ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { SummaryCard(scanState, candidates, selected) }
 
             // Während eines Re-Scans bleiben die bisherigen Ergebnisse sichtbar.
             if (scanState is ScanState.Done || candidates.isNotEmpty()) {
-                items(Category.entries) { category ->
-                    val list = candidates.filter { it.category == category }
-                    CategoryCard(category, list, selected) { onOpen(category) }
+                item { TrainingCard(stats, onTrain = { onNavigate(Screen.TRAINING) }, onTune = { onNavigate(Screen.TUNING) }) }
+                for (group in Group.entries) {
+                    item {
+                        Text(group.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    items(Category.entries.filter { it.group == group }) { category ->
+                        CategoryCard(category, byCategory[category].orEmpty(), selected) { onOpen(category) }
+                    }
                 }
             }
 
@@ -202,10 +243,35 @@ private fun HomeScreen(
             item {
                 Text(
                     "🛡️ Favoriten werden nie angezeigt. Bilder mit QR-/Barcodes (Tickets, Bordkarten) " +
-                        "und Screenshots der letzten 7 Tage werden nie vorausgewählt.",
+                        "und Screenshots der letzten 7 Tage werden nie vorausgewählt. In „Nach Inhalt“ " +
+                        "ist nie etwas vorausgewählt.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrainingCard(stats: TrainingStats, onTrain: () -> Unit, onTune: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("🧠 Bring der KI deinen Humor bei", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (stats.personalActive) {
+                    "Dein persönliches Modell ist aktiv (${stats.positives} Memes / ${stats.negatives} keine)."
+                } else {
+                    "Sag bei ein paar Bildern „Meme“ oder „kein Meme“ – ab 5 pro Sorte lernt die App mit."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onTrain) { Text("🎯 Trainieren") }
+                FilledTonalButton(onClick = onTune) { Text("🎚️ Feinjustieren") }
             }
         }
     }
@@ -220,7 +286,7 @@ private fun SummaryCard(scanState: ScanState, candidates: List<Candidate>, selec
     ) {
         Column(Modifier.padding(20.dp)) {
             when (scanState) {
-                is ScanState.Idle -> Text("Bereit zum Scannen")
+                is ScanState.Idle -> Text("Wird sortiert…")
                 is ScanState.Scanning -> {
                     Text(scanState.phase, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
@@ -230,23 +296,25 @@ private fun SummaryCard(scanState: ScanState, candidates: List<Candidate>, selec
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text("${scanState.done} / ${scanState.total}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${scanState.done} / ${scanState.total} · läuft auch im Hintergrund weiter",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     } else {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
                 is ScanState.Done -> {
-                    val bytes = candidates.filter { it.item.id in selected }.sumOf { it.item.sizeBytes }
+                    val bytes = candidates.filter { it.selKey in selected }
+                        .distinctBy { it.item.id }
+                        .sumOf { it.item.sizeBytes }
                     Text(
                         Formatter.formatShortFileSize(context, bytes),
                         style = MaterialTheme.typography.displaySmall,
                     )
                     Text("können weg (aktuelle Auswahl)")
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "${scanState.totalImages} Bilder gescannt · ${candidates.size} Kandidaten",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Text("${scanState.totalImages} Bilder in der Galerie", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -262,15 +330,15 @@ private fun CategoryCard(
 ) {
     val context = LocalContext.current
     val size = Formatter.formatShortFileSize(context, list.sumOf { it.item.sizeBytes })
-    val sel = list.count { it.item.id in selected }
+    val sel = list.count { it.selKey in selected }
     val important = list.count { it.importantReason != null }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Card(Modifier.fillMaxWidth().clickable(enabled = list.isNotEmpty(), onClick = onClick)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(category.emoji, style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(category.title, style = MaterialTheme.typography.titleMedium)
-                Text("${list.size} Bilder · $size · $sel ausgewählt")
+                Text(if (sel > 0) "${list.size} Bilder · $size · $sel ausgewählt" else "${list.size} Bilder · $size")
                 if (important > 0) {
                     Text("🛡️ $important mit QR-/Barcode geschützt", style = MaterialTheme.typography.bodySmall)
                 }
@@ -280,7 +348,6 @@ private fun CategoryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Button(onClick = onClick, enabled = list.isNotEmpty()) { Text("Prüfen") }
         }
     }
 }

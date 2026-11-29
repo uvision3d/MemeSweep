@@ -55,6 +55,8 @@ import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.Category
+import com.uvision3d.memesweep.data.Classifier
+import com.uvision3d.memesweep.data.selKey
 import java.text.DateFormat
 import java.util.Date
 
@@ -66,15 +68,16 @@ fun ReviewScreen(
     selected: Set<Long>,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
-    onToggle: (Long) -> Unit,
+    onToggle: (Candidate) -> Unit,
     onSelectAll: (Boolean) -> Unit,
     onKeep: () -> Unit,
     onTrash: () -> Unit,
     onKeepOne: (Candidate) -> Unit,
     onExcludeFolder: (Candidate) -> Unit,
+    onLabelMeme: (Candidate, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
-    val selectedHere = candidates.filter { it.item.id in selected }
+    val selectedHere = candidates.filter { it.selKey in selected }
     val allSelected = candidates.isNotEmpty() && selectedHere.size == candidates.size
     val selectedBytes = selectedHere.sumOf { it.item.sizeBytes }
     var confirm by remember { mutableStateOf(false) }
@@ -138,8 +141,8 @@ fun ReviewScreen(
                 items(candidates, key = { it.item.id }) { cand ->
                     Tile(
                         cand = cand,
-                        isSelected = cand.item.id in selected,
-                        onClick = { onToggle(cand.item.id) },
+                        isSelected = cand.selKey in selected,
+                        onClick = { onToggle(cand) },
                         onLongClick = { preview = cand },
                     )
                 }
@@ -170,6 +173,7 @@ fun ReviewScreen(
             onDismiss = { preview = null },
             onKeep = { preview = null; onKeepOne(cand) },
             onExcludeFolder = { preview = null; onExcludeFolder(cand) },
+            onLabelMeme = { isMeme -> preview = null; onLabelMeme(cand, isMeme) },
         )
     }
 }
@@ -237,6 +241,7 @@ private fun PreviewDialog(
     onDismiss: () -> Unit,
     onKeep: () -> Unit,
     onExcludeFolder: () -> Unit,
+    onLabelMeme: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
@@ -275,6 +280,15 @@ private fun PreviewDialog(
                 }
                 Button(onClick = onKeep, modifier = Modifier.weight(1f)) {
                     Text("🤝 Behalten", maxLines = 1)
+                }
+            }
+            // Training direkt aus der Vorschau: Antwort wird gespeichert und sofort angewendet.
+            if (!Classifier.isCameraPhoto(cand.item)) {
+                OutlinedButton(
+                    onClick = { onLabelMeme(cand.category != Category.MEME) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) {
+                    Text(if (cand.category == Category.MEME) "🙅 Kein Meme – KI korrigieren" else "😂 Ist ein Meme – KI korrigieren")
                 }
             }
         }

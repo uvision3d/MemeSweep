@@ -5,27 +5,22 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-enum class Category(val title: String, val subtitle: String, val emoji: String) {
-    MEME(
-        "Memes",
-        "Von der KI erkannt – ab 80 % und mit Text vorausgewählt",
-        "😂",
-    ),
-    SCREENSHOT(
-        "Screenshots",
-        "Bildschirmfotos – alles über 7 Tage ist vorausgewählt",
-        "📱",
-    ),
-    MESSENGER(
-        "Messenger",
-        "WhatsApp, Telegram, Insta & Co. – nichts vorausgewählt",
-        "💬",
-    ),
-    DOWNLOADS(
-        "Downloads",
-        "Aus dem Browser oder anderen Apps gespeichert – nichts vorausgewählt",
-        "⬇️",
-    ),
+enum class Group(val title: String) {
+    CLEANUP("🧹 Aufräumen"),
+    CONTENT("🔍 Nach Inhalt"),
+}
+
+enum class Category(val title: String, val subtitle: String, val emoji: String, val group: Group) {
+    MEME("Memes", "Von der KI erkannt – vorausgewählt mit Text & hoher Sicherheit", "😂", Group.CLEANUP),
+    SCREENSHOT("Screenshots", "Bildschirmfotos – alles über 7 Tage ist vorausgewählt", "📱", Group.CLEANUP),
+    MESSENGER("Messenger", "WhatsApp, Telegram, Insta & Co. – nichts vorausgewählt", "💬", Group.CLEANUP),
+    DOWNLOADS("Downloads", "Aus Browser oder Apps gespeichert – nichts vorausgewählt", "⬇️", Group.CLEANUP),
+
+    PEOPLE("Personen", "Fotos mit Menschen", "👤", Group.CONTENT),
+    NATURE("Natur", "Landschaft, Pflanzen, Meer, Sonnenuntergänge", "🌳", Group.CONTENT),
+    FOOD("Essen & Trinken", "Mahlzeiten, Drinks, Kuchen", "🍔", Group.CONTENT),
+    CARS("Autos & Fahrzeuge", "Autos, Motorräder, LKW", "🚗", Group.CONTENT),
+    OTHER("Sonstiges", "Alles andere: Tiere, Gebäude, Dokumente …", "📦", Group.CONTENT),
 }
 
 data class Candidate(
@@ -34,26 +29,23 @@ data class Candidate(
     val reasons: List<String>,
     /** Gesetzt, wenn das Bild wichtig aussieht (z. B. QR-Code) – wird nie vorausgewählt. */
     val importantReason: String? = null,
-    /** KI-Wahrscheinlichkeit 0..1, dass es ein Meme ist. */
+    /** Meme-Wahrscheinlichkeit 0..1 (Zero-Shot, ggf. mit deinem Training gemischt). */
     val memeScore: Float? = null,
     val preselect: Boolean,
 )
+
+/**
+ * Auswahl-Schlüssel: Bild + Kategorie. Ein Bild kann in zwei Kategorien stehen (z. B. Screenshots
+ * und Sonstiges) – angehakt ist es nur dort, wo du es auswählst.
+ */
+val Candidate.selKey: Long get() = item.id * 16 + category.ordinal
+
+fun selKeyItemId(key: Long): Long = key / 16
 
 /** Pixelgröße des Displays (kurze/lange Seite), für den Screenshot-Check. */
 data class ScreenSize(val shortSide: Int, val longSide: Int)
 
 object Classifier {
-
-    /** Ab hier landet ein Bild in "Memes". */
-    const val MEME_SHOW = 0.5f
-    /** Ab hier wird ein Meme vorausgewählt. */
-    const val MEME_PRESELECT = 0.8f
-    /** Mindestens so viele Buchstaben/Ziffern, damit ein Meme vorausgewählt wird ("FOCUS"-Shirt = 5). */
-    const val MIN_TEXT_CHARS = 12
-
-    /** Bilder, die überhaupt analysiert werden. */
-    fun inPool(item: MediaItem, kept: Set<Long>) =
-        item.id !in kept && !item.isFavorite && !isCameraPhoto(item)
 
     private val RECENT_MS = TimeUnit.DAYS.toMillis(7)
 
@@ -72,39 +64,55 @@ object Classifier {
         "pinterest" to "Pinterest",
     )
 
+    private val CONTENT_CLASSES = mapOf(
+        "people" to Category.PEOPLE,
+        "nature" to Category.NATURE,
+        "food" to Category.FOOD,
+        "cars" to Category.CARS,
+        "other" to Category.OTHER,
+    )
+
     private fun path(item: MediaItem) = (item.relativePath + "/" + item.bucket).lowercase()
 
-    /** Fotos aus der Kamera werden gar nicht erst analysiert (spart Zeit, dort sind kaum Memes). */
     fun isCameraPhoto(item: MediaItem) = path(item).contains("dcim/camera")
 
-    /** Ordnet ein Bild einer Kategorie zu, oder null = behalten. */
-    fun classify(item: MediaItem, analysis: Analysis?, screen: ScreenSize, nowMs: Long): Candidate? {
+    /** Bilder, die analysiert werden (auch Kamerafotos – für die Inhalts-Kategorien). */
+    fun inPool(item: MediaItem, kept: Set<Long>) = item.id !in kept && !item.isFavorite
+
+    /** Aufräum-Kategorie (Meme/Screenshot/Messenger/Downloads), oder null = behalten. */
+    fun classify(
+        item: MediaItem,
+        analysis: Analysis?,
+        memeScore: Float?,
+        tuning: Tuning,
+        screen: ScreenSize,
+        nowMs: Long,
+    ): Candidate? {
         if (item.isFavorite || isCameraPhoto(item)) return null
 
         val path = path(item)
         val name = item.name.lowercase()
         val recent = nowMs - item.timestampMs < RECENT_MS
         val important = analysis?.importantReason
-        val score = analysis?.memeScore
 
         fun build(category: Category, reasons: MutableList<String>, preselect: Boolean): Candidate {
             if (important != null) reasons += "🛡️ $important"
             return Candidate(
                 item, category, reasons,
                 importantReason = important,
-                memeScore = score,
+                memeScore = memeScore,
                 preselect = preselect && important == null,
             )
         }
 
-        // --- Meme (KI + Texterkennung) ---
-        if (score != null && score >= MEME_SHOW) {
-            val reasons = mutableListOf("KI: ${(score * 100).roundToInt()} % Meme")
+        // --- Meme (KI + Training + Texterkennung) ---
+        if (memeScore != null && memeScore >= tuning.memeShow) {
+            val reasons = mutableListOf("KI: ${(memeScore * 100).roundToInt()} % Meme")
             val chars = analysis?.textChars
-            val hasText = chars != null && chars >= MIN_TEXT_CHARS
-            reasons += if (hasText) "Text erkannt" else "kein Text → nicht vorausgewählt"
+            val hasText = chars != null && chars >= tuning.minTextChars
+            reasons += if (hasText) "Text erkannt" else "zu wenig Text → nicht vorausgewählt"
             source(path)?.let { reasons += "aus $it" }
-            return build(Category.MEME, reasons, preselect = score >= MEME_PRESELECT && hasText)
+            return build(Category.MEME, reasons, preselect = memeScore >= tuning.memePreselect && hasText)
         }
 
         // --- Screenshot ---
@@ -136,6 +144,15 @@ object Classifier {
             return build(Category.DOWNLOADS, mutableListOf("Download-Ordner"), preselect = false)
         }
         return null
+    }
+
+    /** Inhalts-Kategorie (Personen/Natur/Essen/Autos/Sonstiges) aus den Zero-Shot-Wahrscheinlichkeiten. */
+    fun content(item: MediaItem, probs: FloatArray, classes: List<String>, memeScore: Float?): Candidate {
+        val best = probs.indices.maxBy { probs[it] }
+        val category = CONTENT_CLASSES[classes[best]] ?: Category.OTHER
+        val reasons = mutableListOf("KI: ${(probs[best] * 100).roundToInt()} % ${category.title}")
+        if (isCameraPhoto(item)) reasons += "Kamerafoto"
+        return Candidate(item, category, reasons, memeScore = memeScore, preselect = false)
     }
 
     private fun source(path: String): String? = when {

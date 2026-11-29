@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Classifier
+import com.uvision3d.memesweep.data.EmbeddingStore
 import com.uvision3d.memesweep.data.ImageAnalyzer
 import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.MediaScanner
@@ -41,7 +42,12 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val all = MediaScanner(applicationContext).queryAll()
         val kept = KeepStore(applicationContext).keptIds()
         val cache = CheckCache(applicationContext)
-        val todo = all.filter { Classifier.inPool(it, kept) && cache.get(it) == null }
+        val embeddings = EmbeddingStore(applicationContext)
+        val known = embeddings.loadAll().keys
+        // Neu analysieren: was noch nie gescannt wurde oder noch keinen Fingerabdruck hat (≤ v0.3).
+        val todo = all.filter {
+            Classifier.inPool(it, kept) && (cache.get(it) == null || EmbeddingStore.key(it) !in known)
+        }
 
         if (todo.isNotEmpty()) {
             report("KI lädt…", 0, todo.size)
@@ -54,9 +60,13 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     async(Dispatchers.IO) {
                         // Begrenzt Laden + Analyse auf PARALLEL Bilder gleichzeitig (sonst Speicher voll).
                         val result = permits.withPermit { analyzer.analyze(item) }
-                        cache.put(item, result)
+                        cache.put(item, result.analysis)
+                        result.embedding?.let { embeddings.append(item, it) }
                         val n = done.incrementAndGet()
-                        if (n % 500 == 0) cache.save()
+                        if (n % 500 == 0) {
+                            cache.save()
+                            embeddings.flush()
+                        }
                         val now = System.currentTimeMillis()
                         if (now - lastReport > 700 || n == todo.size) {
                             reportLock.withLock {
@@ -69,6 +79,7 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
             cache.save()
         }
+        embeddings.close()
         Result.success(workDataOf(KEY_TOTAL to all.size))
     }
 
@@ -109,7 +120,7 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val KEY_PHASE = "phase"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
-        private const val PHASE = "KI sucht Memes & schützt Tickets…"
+        private const val PHASE = "KI analysiert deine Bilder…"
         private const val PARALLEL = 4
         private const val CHANNEL = "scan"
         private const val NOTIFICATION_ID = 42

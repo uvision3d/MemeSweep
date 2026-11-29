@@ -17,20 +17,25 @@ import kotlin.math.max
 data class Analysis(
     /** Gesetzt, wenn das Bild wichtig aussieht (z. B. QR-Code) – wird nie vorausgewählt. */
     val importantReason: String?,
-    /** KI-Wahrscheinlichkeit 0..1, dass es ein Meme ist; null wenn das Bild nicht lesbar war. */
+    /** Zero-Shot-Meme-Wahrscheinlichkeit 0..1 beim Scan; null wenn das Bild nicht lesbar war. */
     val memeScore: Float?,
     /** Anzahl erkannter Buchstaben/Ziffern (nur bei Meme-Verdacht geprüft, sonst null). */
     val textChars: Int? = null,
 )
 
 /**
- * Lädt jedes Bild genau einmal (verkleinert, Software-Bitmap) und prüft dann:
- * 1. QR-/Barcodes (Tickets, Bordkarten, Überweisungs-QR) mit ML Kit – offline
- * 2. Meme-Wahrscheinlichkeit mit MobileCLIP – offline
+ * Lädt jedes Bild genau einmal (verkleinert, Software-Bitmap) und berechnet:
+ * 1. QR-/Barcodes (Tickets, Bordkarten, Überweisungs-QR) mit ML Kit
+ * 2. den MobileCLIP-Fingerabdruck (für Meme-, Inhalts-Erkennung und Training)
+ * 3. bei Meme-Verdacht (nicht bei Kamerafotos) die Textmenge per ML-Kit-OCR
+ * Alles offline.
  */
 class ImageAnalyzer(private val context: Context) : AutoCloseable {
 
-    private val memeModel = MemeModel(context)
+    class Result(val analysis: Analysis, val embedding: FloatArray?)
+
+    private val clip = ClipModel(context)
+    private val memeZeroShot = ZeroShot(context, "meme_prompts")
 
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
@@ -47,19 +52,25 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
 
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
-    suspend fun analyze(item: MediaItem): Analysis {
-        val bitmap = decode(item) ?: return Analysis(null, null)
+    suspend fun analyze(item: MediaItem): Result {
+        val bitmap = decode(item) ?: return Result(Analysis(null, null), null)
         return try {
             val important = barcodeReason(bitmap)
-            val score = try {
-                memeModel.memeScore(bitmap)
+            val embedding = try {
+                clip.embed(bitmap)
             } catch (e: Exception) {
                 null
             }
-            // Texterkennung nur bei Meme-Verdacht: Fotos von Leuten mit lustigem Gesicht sehen
-            // für die KI wie Memes aus, haben aber (fast) nie Text drauf.
-            val text = if (score != null && score >= Classifier.MEME_SHOW) textChars(bitmap) else null
-            Analysis(important, score, text)
+            val score = embedding?.let { memeZeroShot.classProbs(it)[0] }
+            // Texterkennung bei Meme-Verdacht: Fotos von Leuten mit lustigem Gesicht sehen für die
+            // KI wie Memes aus, haben aber (fast) nie Text drauf. Großzügige Schwelle (0,3), damit
+            // auch nach Training/Feinjustierung für fast alle Kandidaten die Textmenge bekannt ist.
+            val text = if (score != null && score >= OCR_FROM && !Classifier.isCameraPhoto(item)) {
+                textChars(bitmap)
+            } else {
+                null
+            }
+            Result(Analysis(important, score, text), embedding)
         } finally {
             bitmap.recycle()
         }
@@ -113,11 +124,12 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
     override fun close() {
         scanner.close()
         textRecognizer.close()
-        memeModel.close()
+        clip.close()
     }
 
     private companion object {
         const val MAX_SIDE = 1280
+        const val OCR_FROM = 0.3f
         const val TIMEOUT_MS = 5_000L
     }
 }

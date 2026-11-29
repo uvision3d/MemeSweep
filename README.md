@@ -56,6 +56,23 @@ private Builds. Damit lässt sich jede neue Version einfach drüberinstallieren.
   („📁 Ordner ignorieren“). Unterordner sind mit eingeschlossen.
 - In der Vorschau kann man einzelne Bilder mit „🤝 Behalten“ markieren.
 
+## Seit 0.4.0: Inhalt, Training, Feinjustierung
+
+- **Fingerabdrücke**: Jedes Bild bekommt ein MobileCLIP-Embedding (512-dim, float16, ca. 1 KB),
+  gespeichert in `embeddings_v1.bin`. Kategorien, Schwellen und Training werden daraus in
+  Sekunden neu berechnet, ohne die Bilder neu zu scannen. Seit dieser Version werden auch
+  Kamerafotos analysiert (für die Inhalts-Kategorien), aber nie zum Aufräumen vorgeschlagen.
+- **Nach Inhalt**: Personen, Natur, Essen & Trinken, Autos & Fahrzeuge und Sonstiges, per
+  Zero-Shot (`assets/content_prompts.*`). Hier ist nie etwas vorausgewählt.
+- **Meme-Training** in der App: Die App zeigt die Bilder, bei denen die KI am unsichersten ist,
+  du antwortest mit „Meme“ oder „kein Meme“. Daraus wird eine logistische Regression auf den
+  Embeddings trainiert (auf dem Handy, Klassen ausbalanciert). Ab 5 Beispielen je Sorte wird sie
+  mit der Zero-Shot-KI gemischt. Im Testset waren das bei 5 bzw. 20 Beispielen je Sorte 89 % bzw.
+  92 % Genauigkeit. Antworten zu einzelnen Bildern gelten immer direkt (1 oder 0). Korrigieren
+  geht auch direkt aus der Vorschau.
+- **Feinjustieren**: Meme-Schwelle, Vorauswahl-Schwelle, Mindestmenge an Text und Gewicht des
+  eigenen Trainings lassen sich per Schieberegler einstellen und wirken sofort.
+
 ## Roadmap
 
 1. ✅ MVP: Heuristiken, Prüf-Raster, Papierkorb

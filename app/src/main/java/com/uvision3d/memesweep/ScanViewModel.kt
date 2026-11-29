@@ -15,11 +15,19 @@ import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.Category
 import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Classifier
+import com.uvision3d.memesweep.data.EmbeddingStore
 import com.uvision3d.memesweep.data.ExclusionStore
 import com.uvision3d.memesweep.data.KeepStore
+import com.uvision3d.memesweep.data.LabelStore
 import com.uvision3d.memesweep.data.MediaItem
 import com.uvision3d.memesweep.data.MediaScanner
+import com.uvision3d.memesweep.data.PersonalModel
 import com.uvision3d.memesweep.data.ScreenSize
+import com.uvision3d.memesweep.data.selKey
+import com.uvision3d.memesweep.data.selKeyItemId
+import com.uvision3d.memesweep.data.Tuning
+import com.uvision3d.memesweep.data.TuningStore
+import com.uvision3d.memesweep.data.ZeroShot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +45,8 @@ sealed interface ScanState {
     data class Done(val totalImages: Int) : ScanState
 }
 
+data class TrainingStats(val positives: Int, val negatives: Int, val personalActive: Boolean)
+
 /** Ein Ordner der Galerie, für die Ausschluss-Liste. */
 data class Folder(val path: String, val count: Int, val excluded: Boolean)
 
@@ -46,6 +56,17 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val keepStore = KeepStore(app)
     private val exclusions = ExclusionStore(app)
     private val workManager = WorkManager.getInstance(app)
+    private val labelStore = LabelStore(app)
+    private val tuningStore = TuningStore(app)
+    private val memeZeroShot by lazy { ZeroShot(app, "meme_prompts") }
+    private val contentZeroShot by lazy { ZeroShot(app, "content_prompts") }
+
+    private val _trainingQueue = MutableStateFlow<List<MediaItem>>(emptyList())
+    /** Bilder, bei denen die KI unsicher ist – für den Trainings-Modus. */
+    val trainingQueue: StateFlow<List<MediaItem>> = _trainingQueue.asStateFlow()
+
+    private val _trainingStats = MutableStateFlow(TrainingStats(0, 0, false))
+    val trainingStats: StateFlow<TrainingStats> = _trainingStats.asStateFlow()
 
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
@@ -90,9 +111,11 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     WorkInfo.State.SUCCEEDED -> if (loadedForWork != info.id) {
                         loadedForWork = info.id
+                        _scanState.value = ScanState.Idle // rebuild() setzt danach "Done"
                         rebuild(resetSelection = true)
                     }
                     WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
+                        _scanState.value = ScanState.Idle
                         _message.value = "Scan abgebrochen – tippe auf ↻ zum Neustarten"
                         rebuild(resetSelection = true)
                     }
@@ -112,48 +135,152 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         workManager.enqueueUniqueWork(ScanWorker.UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
-    /** Sortiert alle Bilder anhand der Cache-Ergebnisse in Kategorien (keine KI, dauert Sekunden). */
+    /**
+     * Sortiert alle Bilder in Kategorien – aus gespeicherten Analysen und Fingerabdrücken.
+     * Keine Bild-KI nötig, dauert Sekunden. Läuft nach jedem Scan, Training und jeder Feinjustierung.
+     */
     private fun rebuild(resetSelection: Boolean) {
         viewModelScope.launch {
             val previousSelection = _selected.value
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.Default) {
+                val app = getApplication<Application>()
                 val all = scanner.queryAll()
                 val kept = keepStore.keptIds()
                 val excluded = exclusions.folders()
-                val cache = CheckCache(getApplication())
+                val cache = CheckCache(app)
+                val embeds = EmbeddingStore(app).loadAll()
+                val labels = labelStore.all()
+                val tuning = tuningStore.snapshot()
+                val memeZS = memeZeroShot
+                val contentZS = contentZeroShot
+
+                // Persönliches Modell aus deinen Trainings-Antworten.
+                val byId = all.associateBy { it.id }
+                val examples = labels.mapNotNull { (id, isMeme) ->
+                    byId[id]?.let { embeds[EmbeddingStore.key(it)] }?.let { it to isMeme }
+                }
+                val personal = PersonalModel.train(examples)
+
                 val screen = screenSize()
                 val now = System.currentTimeMillis()
-                val list = all
-                    .filter { Classifier.inPool(it, kept) && !exclusions.isExcluded(it, excluded) }
-                    .mapNotNull { Classifier.classify(it, cache.get(it), screen, now) }
-                    .sortedByDescending { if (it.category == Category.MEME) it.memeScore ?: 0f else 0f }
-                all to list
+                val pool = all.filter { Classifier.inPool(it, kept) && !exclusions.isExcluded(it, excluded) }
+                val zsScores = HashMap<Long, Float>()
+                val list = ArrayList<Candidate>()
+                for (item in pool) {
+                    val emb = embeds[EmbeddingStore.key(item)]
+                    val analysis = cache.get(item)
+                    val memeScore = when {
+                        item.id in labels -> if (labels.getValue(item.id)) 1f else 0f // deine Antwort zählt
+                        emb == null -> analysis?.memeScore
+                        else -> {
+                            val zs = memeZS.classProbs(emb)[0]
+                            if (personal == null) zs
+                            else (1 - tuning.personalWeight) * zs + tuning.personalWeight * personal.predict(emb)
+                        }
+                    }
+                    if (emb != null) zsScores[item.id] = memeZS.classProbs(emb)[0]
+                    val cleanup = Classifier.classify(item, analysis, memeScore, tuning, screen, now)
+                    cleanup?.let { list += it }
+                    // Inhalt: alle Bilder mit Fingerabdruck, außer Memes (die haben ihre eigene Kategorie).
+                    if (emb != null && cleanup?.category != Category.MEME) {
+                        list += Classifier.content(item, contentZS.classProbs(emb), contentZS.classes, memeScore)
+                    }
+                }
+                list.sortByDescending { if (it.category == Category.MEME) it.memeScore ?: 0f else 0f }
+
+                // Trainings-Vorschläge: unsichere Fälle zuerst (Zero-Shot-Score nahe 0,6).
+                val queue = pool
+                    .filter { it.id !in labels && !Classifier.isCameraPhoto(it) }
+                    .mapNotNull { item -> zsScores[item.id]?.takeIf { it in 0.3f..0.95f }?.let { item to it } }
+                    .sortedBy { kotlin.math.abs(it.second - 0.6f) }
+                    .take(200)
+                    .map { it.first }
+                Rebuilt(all, list, queue, labels.count { it.value }, labels.count { !it.value }, personal != null)
             }
-            allItems = result.first
-            _candidates.value = result.second
-            val ids = result.second.map { it.item.id }.toSet()
+            allItems = result.all
+            _trainingQueue.value = result.queue
+            _trainingStats.value = TrainingStats(result.positives, result.negatives, result.personalActive)
+            _candidates.value = result.candidates
+            val ids = result.candidates.map { it.selKey }.toSet()
             _selected.value = if (resetSelection) {
-                result.second.filter { it.preselect }.map { it.item.id }.toSet()
+                result.candidates.filter { it.preselect }.map { it.selKey }.toSet()
             } else {
                 previousSelection intersect ids
             }
             updateFolders()
-            _scanState.value = ScanState.Done(result.first.size)
+            if (_scanState.value !is ScanState.Scanning) _scanState.value = ScanState.Done(result.all.size)
         }
+    }
+
+    private class Rebuilt(
+        val all: List<MediaItem>,
+        val candidates: List<Candidate>,
+        val queue: List<MediaItem>,
+        val positives: Int,
+        val negatives: Int,
+        val personalActive: Boolean,
+    )
+
+    // ---------- Training & Feinjustierung ----------
+
+    /** Deine Antwort: ist das ein Meme? Wird sofort gespeichert. */
+    fun label(id: Long, isMeme: Boolean, applyNow: Boolean = false) {
+        labelStore.set(id, isMeme)
+        _trainingQueue.update { q -> q.filter { it.id != id } }
+        _trainingStats.update {
+            if (isMeme) it.copy(positives = it.positives + 1) else it.copy(negatives = it.negatives + 1)
+        }
+        if (applyNow) {
+            rebuild(resetSelection = false)
+            _message.value = if (isMeme) "Gemerkt: Meme 😂" else "Gemerkt: kein Meme 🙅"
+        }
+    }
+
+    /** Trainiert das persönliche Modell neu und sortiert alles neu ein. */
+    fun applyTraining() {
+        rebuild(resetSelection = true)
+        val s = _trainingStats.value
+        _message.value = if (s.positives >= PersonalModel.MIN_PER_CLASS && s.negatives >= PersonalModel.MIN_PER_CLASS) {
+            "Dein persönliches Modell ist aktiv 🧠 (${s.positives} Memes / ${s.negatives} keine)"
+        } else {
+            "Noch mind. ${PersonalModel.MIN_PER_CLASS} Beispiele je Sorte fürs eigene Modell – deine Antworten zählen aber schon"
+        }
+    }
+
+    fun resetTraining() {
+        labelStore.reset()
+        rebuild(resetSelection = true)
+        _message.value = "Training zurückgesetzt"
+    }
+
+    fun tuning(): Tuning = tuningStore.snapshot()
+
+    fun updateTuning(t: Tuning) {
+        tuningStore.memeShow = t.memeShow
+        tuningStore.memePreselect = t.memePreselect
+        tuningStore.minTextChars = t.minTextChars
+        tuningStore.personalWeight = t.personalWeight
+        rebuild(resetSelection = true)
+    }
+
+    fun resetTuning() {
+        tuningStore.reset()
+        rebuild(resetSelection = true)
     }
 
     // ---------- Auswahl ----------
 
-    fun toggle(id: Long) = _selected.update { if (id in it) it - id else it + id }
+    fun toggle(cand: Candidate) = _selected.update { if (cand.selKey in it) it - cand.selKey else it + cand.selKey }
 
     fun selectAll(category: Category, select: Boolean) {
-        val ids = _candidates.value.filter { it.category == category }.map { it.item.id }
-        _selected.update { if (select) it + ids else it - ids.toSet() }
+        val keys = _candidates.value.filter { it.category == category }.map { it.selKey }
+        _selected.update { if (select) it + keys else it - keys.toSet() }
     }
 
+    /** Bild-IDs, die in dieser Kategorie angehakt sind. */
     fun selectedIn(category: Category): List<Long> {
         val sel = _selected.value
-        return _candidates.value.filter { it.category == category && it.item.id in sel }.map { it.item.id }
+        return _candidates.value.filter { it.category == category && it.selKey in sel }.map { it.item.id }
     }
 
     // ---------- Behalten ----------
@@ -259,7 +386,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun removeFromList(ids: Set<Long>) {
         _candidates.update { list -> list.filter { it.item.id !in ids } }
-        _selected.update { it - ids }
+        _selected.update { sel -> sel.filterNot { selKeyItemId(it) in ids }.toSet() }
     }
 
     private fun screenSize(): ScreenSize {

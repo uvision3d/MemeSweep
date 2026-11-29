@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -274,8 +275,12 @@ private fun HomeScreen(
                     item {
                         Text(group.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
                     }
-                    items(Category.entries.filter { it.group == group }) { category ->
-                        CategoryCard(category, byCategory[category].orEmpty(), selected) { onOpen(category) }
+                    if (group == Group.CONTENT) {
+                        item { ContentChips(byCategory, onOpen) }
+                    } else {
+                        items(Category.entries.filter { it.group == group }) { category ->
+                            CategoryCard(category, byCategory[category].orEmpty(), selected) { onOpen(category) }
+                        }
                     }
                 }
             }
@@ -311,6 +316,22 @@ private fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/** Inhalts-Kategorien kompakt als Chips (sonst wird die Startseite ewig lang). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ContentChips(byCategory: Map<Category, List<Candidate>>, onOpen: (Category) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Category.entries.filter { it.group == Group.CONTENT }.forEach { cat ->
+            val n = byCategory[cat]?.size ?: 0
+            AssistChip(
+                onClick = { onOpen(cat) },
+                enabled = n > 0,
+                label = { Text("${cat.emoji} ${cat.title} ($n)") },
+            )
         }
     }
 }

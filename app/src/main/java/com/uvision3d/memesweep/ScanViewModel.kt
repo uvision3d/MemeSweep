@@ -17,6 +17,10 @@ import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Classifier
 import com.uvision3d.memesweep.data.EmbeddingStore
 import com.uvision3d.memesweep.data.ExclusionStore
+import com.uvision3d.memesweep.data.Groups
+import com.uvision3d.memesweep.data.Vec
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import com.uvision3d.memesweep.data.JunkPrefs
 import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.LabelStore
@@ -225,6 +229,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 val pool = all.filter { Classifier.inPool(it, kept) && !exclusions.isExcluded(it, excluded) }
                 val zsScores = HashMap<Long, Float>()
                 val list = ArrayList<Candidate>()
+                // Warum ein Bild nie vorausgewählt werden darf (QR-Code, Ausweis, Kinderfoto).
+                val shield = HashMap<Long, String>()
+                val screenshots = ArrayList<MediaItem>()
                 for (item in pool) {
                     val emb = embeds[EmbeddingStore.key(item)]
                     val analysis = cache.get(item)
@@ -238,14 +245,27 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     if (emb != null) zsScores[item.id] = memeZS.classProbs(emb)[0]
-                    val cleanup = Classifier.classify(item, analysis, memeScore, tuning, screen, now)
-                    cleanup?.let { list += it }
-                    // Inhalt: alle Bilder mit Fingerabdruck, außer Memes (die haben ihre eigene Kategorie).
-                    if (emb != null && cleanup?.category != Category.MEME) {
-                        list += Classifier.content(item, contentZS.classProbs(emb), contentZS.classes, memeScore)
+
+                    // Inhalt zuerst – Schutz-Kategorien (Ausweise, Kinder) gelten dann überall.
+                    val content = emb?.let { Classifier.content(item, contentZS.classProbs(it), contentZS.classes, memeScore) }
+                    analysis?.importantReason?.let { shield[item.id] = it }
+                    if (content != null && content.category.protect) shield[item.id] = content.category.title
+
+                    var cleanup = Classifier.classify(item, analysis, memeScore, tuning, screen, now)
+                    if (cleanup != null && cleanup.importantReason == null && content?.category?.protect == true) {
+                        cleanup = cleanup.copy(
+                            preselect = false,
+                            importantReason = content.category.title,
+                            reasons = cleanup.reasons + "🛡️ ${content.category.title}",
+                        )
                     }
+                    cleanup?.let { list += it }
+                    if (cleanup?.category == Category.SCREENSHOT) screenshots += item
+                    // Inhalt: alle Bilder mit Fingerabdruck, außer Memes (die haben ihre eigene Kategorie).
+                    if (content != null && cleanup?.category != Category.MEME) list += content
                 }
                 list.sortByDescending { if (it.category == Category.MEME) it.memeScore ?: 0f else 0f }
+                list += groupCandidates(pool, embeds, shield, screenshots, now)
 
                 // Trainings-Vorschläge: unsichere Fälle zuerst (Zero-Shot-Score nahe 0,6).
                 val queue = pool
@@ -269,6 +289,87 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             updateFolders()
             if (_scanState.value !is ScanState.Scanning) _scanState.value = ScanState.Done(result.all.size)
         }
+    }
+
+    /**
+     * Doppelt & Serien + Speicherfresser. Kamerafotos und geschützte Bilder werden hier nie
+     * vorausgewählt; das "beste" Bild einer Gruppe (⭐) auch nicht.
+     */
+    private fun groupCandidates(
+        pool: List<MediaItem>,
+        embeds: Map<String, FloatArray>,
+        shield: Map<Long, String>,
+        screenshots: List<MediaItem>,
+        now: Long,
+    ): List<Candidate> {
+        val out = ArrayList<Candidate>()
+        fun add(item: MediaItem, cat: Category, reasons: List<String>, preselect: Boolean) {
+            val protectedBy = shield[item.id]
+            out += Candidate(
+                item, cat,
+                if (protectedBy != null) reasons + "🛡️ $protectedBy" else reasons,
+                importantReason = protectedBy,
+                preselect = preselect && protectedBy == null && !Classifier.isCameraPhoto(item),
+            )
+        }
+
+        // 👯 / 🔁 Fast gleiche Bilder (über die Fingerabdrücke)
+        val withEmb = pool.mapNotNull { item -> embeds[EmbeddingStore.key(item)]?.let { item to it } }
+        val similar = Groups.similar(withEmb.map { it.second })
+            .map { group -> group.map { withEmb[it] } }
+            .sortedByDescending { it.size }
+        for (members in similar) {
+            val items = members.map { it.first }
+            val best = Groups.best(items)
+            val bestEmb = members.first { it.first == best }.second
+            val cat = if (items.count { Classifier.isMessenger(it) } >= 2) Category.FORWARDED else Category.DUPLICATES
+            for ((item, emb) in members.sortedByDescending { it.first == best }) {
+                if (item == best) {
+                    add(item, cat, listOf("⭐ bestes von ${items.size} – behalten"), preselect = false)
+                } else {
+                    val sim = Vec.dot(emb, bestEmb)
+                    add(
+                        item, cat,
+                        listOf("${(sim * 100).roundToInt()} % gleich wie ⭐", "Gruppe mit ${items.size} Bildern"),
+                        preselect = sim >= Groups.IDENTICAL,
+                    )
+                }
+            }
+        }
+
+        // 📸 Serienbilder: ≥ 3 Kamerafotos mit ≤ 3 s Abstand
+        for (run in Groups.runs(pool.filter { Classifier.isCameraPhoto(it) }, 3_000, 3)) {
+            val best = Groups.best(run)
+            val secs = ((run.last().timestampMs - run.first().timestampMs) / 1000).coerceAtLeast(1)
+            for (item in run.sortedByDescending { it == best }) {
+                val reasons = if (item == best) listOf("⭐ schärfstes von ${run.size} (größte Datei)")
+                else listOf("${run.size} Fotos in $secs s")
+                add(item, Category.BURST, reasons, preselect = false)
+            }
+        }
+
+        // 🧩 Screenshot-Serien: ≥ 3 Screenshots mit ≤ 2 Min. Abstand
+        for (run in Groups.runs(screenshots, 120_000, 3)) {
+            val mins = ((run.last().timestampMs - run.first().timestampMs) / 60_000).coerceAtLeast(1)
+            for (item in run) {
+                val old = now - item.timestampMs > TimeUnit.DAYS.toMillis(7)
+                add(item, Category.SCREENSHOT_SERIES, listOf("${run.size} Screenshots in $mins Min."), preselect = old)
+            }
+        }
+
+        // 🐘 Große Dateien
+        pool.filter { it.sizeBytes >= LARGE_BYTES }.sortedByDescending { it.sizeBytes }.forEach {
+            add(it, Category.LARGE, listOf("${it.sizeBytes / 1_000_000} MB"), preselect = false)
+        }
+
+        // 🕰️ Alte Downloads
+        pool.filter { Classifier.isDownload(it) && now - it.timestampMs > TimeUnit.DAYS.toMillis(180) }
+            .sortedBy { it.timestampMs }
+            .forEach {
+                val months = (now - it.timestampMs) / TimeUnit.DAYS.toMillis(30)
+                add(it, Category.OLD_DOWNLOADS, listOf("$months Monate alt"), preselect = false)
+            }
+        return out
     }
 
     private class Rebuilt(
@@ -476,5 +577,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val CHUNK_SIZE = 500
+        const val LARGE_BYTES = 6_000_000L
     }
 }

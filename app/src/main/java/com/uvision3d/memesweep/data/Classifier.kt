@@ -7,24 +7,56 @@ import kotlin.math.roundToInt
 
 enum class Group(val title: String) {
     CLEANUP("🧹 Aufräumen"),
+    DUPES("👯 Doppelt & Serien"),
+    STORAGE("💾 Speicherfresser"),
     CONTENT("🔍 Nach Inhalt"),
 }
 
-enum class Category(val title: String, val subtitle: String, val emoji: String, val group: Group) {
+/**
+ * @param protect Schutz-Kategorie: Bilder darin werden nirgends vorausgewählt (Ausweise, Kinder).
+ */
+enum class Category(
+    val title: String,
+    val subtitle: String,
+    val emoji: String,
+    val group: Group,
+    val protect: Boolean = false,
+) {
     MEME("Memes", "Von der KI erkannt – vorausgewählt mit Text & hoher Sicherheit", "😂", Group.CLEANUP),
     SCREENSHOT("Screenshots", "Bildschirmfotos – alles über 7 Tage ist vorausgewählt", "📱", Group.CLEANUP),
     MESSENGER("Messenger", "WhatsApp, Telegram, Insta & Co. – nichts vorausgewählt", "💬", Group.CLEANUP),
     DOWNLOADS("Downloads", "Aus Browser oder Apps gespeichert – nichts vorausgewählt", "⬇️", Group.CLEANUP),
 
+    DUPLICATES("Doppelte & fast gleiche", "⭐ = bestes der Gruppe bleibt; fast identische Kopien sind vorausgewählt", "👯", Group.DUPES),
+    FORWARDED("Mehrfach weitergeleitet", "Dasselbe Bild in mehreren Chats – Kopien vorausgewählt", "🔁", Group.DUPES),
+    BURST("Serienbilder", "Viele Kamerafotos in wenigen Sekunden – ⭐ = schärfstes", "📸", Group.DUPES),
+    SCREENSHOT_SERIES("Screenshot-Serien", "Mehrere Screenshots kurz hintereinander", "🧩", Group.DUPES),
+
+    LARGE("Große Dateien", "Ab 6 MB – die größten zuerst", "🐘", Group.STORAGE),
+    OLD_DOWNLOADS("Alte Downloads", "Downloads älter als 6 Monate", "🕰️", Group.STORAGE),
+
     PEOPLE("Personen", "Fotos mit Menschen", "👤", Group.CONTENT),
-    NATURE("Natur", "Landschaft, Pflanzen, Meer, Sonnenuntergänge", "🌳", Group.CONTENT),
+    KIDS("Kinder", "Geschützt – wird nie vorausgewählt", "👶", Group.CONTENT, protect = true),
+    NATURE("Natur", "Landschaft, Pflanzen, Meer", "🌳", Group.CONTENT),
+    SKY("Himmel & Sonnenuntergänge", "Die 50 fast gleichen Sonnenuntergänge", "🌅", Group.CONTENT),
     FOOD("Essen & Trinken", "Mahlzeiten, Drinks, Kuchen", "🍔", Group.CONTENT),
     CARS("Autos & Fahrzeuge", "Autos, Motorräder, LKW", "🚗", Group.CONTENT),
     ANIMALS("Tiere", "Haustiere & andere Tiere", "🐾", Group.CONTENT),
-    DOCUMENTS("Dokumente & Zettel", "Abfotografierte Briefe, Belege, Notizen, Schilder", "📄", Group.CONTENT),
+    DOCUMENTS("Dokumente & Zettel", "Abfotografierte Briefe, Notizen, Schilder", "📄", Group.CONTENT),
+    RECEIPTS("Belege & Kassenzettel", "Oft nur kurz wichtig", "🧾", Group.CONTENT),
+    IDS("Ausweise & Karten", "Geschützt – wird nie vorausgewählt", "🪪", Group.CONTENT, protect = true),
     SCREENS("Abfotografierte Bildschirme", "Fotos von Monitor, TV oder Handy-Display", "🖥️", Group.CONTENT),
+    GAMING("Gaming", "Spielstände, Controller, Games auf dem TV", "🎮", Group.CONTENT),
     ACCIDENTAL("Fehlfotos", "Unscharf, verwackelt, zu dunkel, Hosentasche", "🫣", Group.CONTENT),
-    OTHER("Sonstiges", "Alles andere: Gebäude, Räume, Gegenstände …", "📦", Group.CONTENT),
+    SHOPPING("Produkte & Shopping", "Fotos im Laden, Preisschilder, „soll ich das kaufen?“", "🛒", Group.CONTENT),
+    REMINDERS("Merkfotos", "Parkplatz, Zählerstand, Regalnummer, Öffnungszeiten", "🅿️", Group.CONTENT),
+    GYM("Gym & Körper", "Gym-Selfies, Training, Fortschrittsfotos", "🏋️", Group.CONTENT),
+    OUTFITS("Outfits & Mode", "Outfit-Checks, Schuhe, Umkleide", "💄", Group.CONTENT),
+    PARTY("Party & Nachtleben", "Club, Konzert, dunkle Partyfotos", "🎉", Group.CONTENT),
+    DRAWINGS("Zeichnungen & Cartoons", "Sticker, Cliparts, KI-Bilder", "🎨", Group.CONTENT),
+    WALLPAPERS("Hintergrundbilder", "Wallpaper & Ästhetik-Bilder", "🖼️", Group.CONTENT),
+    HOME("Wohnung & Möbel", "Möbel, Räume, Kleinanzeigen-Fotos", "🏠", Group.CONTENT),
+    OTHER("Sonstiges", "Alles andere: Straßen, Gebäude, Gegenstände …", "📦", Group.CONTENT),
 }
 
 data class Candidate(
@@ -42,9 +74,9 @@ data class Candidate(
  * Auswahl-Schlüssel: Bild + Kategorie. Ein Bild kann in zwei Kategorien stehen (z. B. Screenshots
  * und Sonstiges) – angehakt ist es nur dort, wo du es auswählst.
  */
-val Candidate.selKey: Long get() = item.id * 16 + category.ordinal
+val Candidate.selKey: Long get() = item.id * 64 + category.ordinal
 
-fun selKeyItemId(key: Long): Long = key / 16
+fun selKeyItemId(key: Long): Long = key / 64
 
 /** Pixelgröße des Displays (kurze/lange Seite), für den Screenshot-Check. */
 data class ScreenSize(val shortSide: Int, val longSide: Int)
@@ -68,17 +100,35 @@ object Classifier {
         "pinterest" to "Pinterest",
     )
 
+    /** Zero-Shot-Klassen aus assets/content_prompts.json → Kategorie. */
     private val CONTENT_CLASSES = mapOf(
         "people" to Category.PEOPLE,
+        "kids" to Category.KIDS,
         "nature" to Category.NATURE,
+        "sky" to Category.SKY,
         "food" to Category.FOOD,
         "cars" to Category.CARS,
         "animals" to Category.ANIMALS,
         "documents" to Category.DOCUMENTS,
+        "receipts" to Category.RECEIPTS,
+        "ids" to Category.IDS,
         "screens" to Category.SCREENS,
+        "gaming" to Category.GAMING,
         "accidental" to Category.ACCIDENTAL,
+        "shopping" to Category.SHOPPING,
+        "reminders" to Category.REMINDERS,
+        "gym" to Category.GYM,
+        "outfits" to Category.OUTFITS,
+        "party" to Category.PARTY,
+        "drawings" to Category.DRAWINGS,
+        "wallpapers" to Category.WALLPAPERS,
+        "home" to Category.HOME,
         "other" to Category.OTHER,
     )
+
+    fun isMessenger(item: MediaItem) = path(item).let { p -> MESSENGER_HINTS.keys.any { p.contains(it) } }
+
+    fun isDownload(item: MediaItem) = path(item).contains("download")
 
     private fun path(item: MediaItem) = (item.relativePath + "/" + item.bucket).lowercase()
 

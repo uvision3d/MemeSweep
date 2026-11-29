@@ -1,4 +1,16 @@
-**Neu in 0.6.0** – Unnötige Bilder finden 🗑️
-- Neuer Bereich „Unnötige Bilder“: Du hakst an, was für dich unnötig ist (z. B. Natur, Essen, Autos, Memes) – alle passenden Bilder erscheinen in einer Liste
-- Neue Kategorien: 🫣 Fehlfotos (unscharf, dunkel, Hosentasche), 📄 Dokumente & Zettel, 🖥️ abfotografierte Bildschirme, 🐾 Tiere
-- Kein neuer Scan nötig – die gespeicherten Fingerabdrücke werden einfach neu einsortiert
+**Neu in 0.7.0** – 20 neue Kategorien 🎉
+
+👯 **Doppelt & Serien**
+- Doppelte & fast gleiche Bilder – ⭐ markiert das beste, fast identische Kopien sind vorausgewählt
+- Mehrfach weitergeleitet – dasselbe Bild in mehreren Chats
+- Serienbilder – viele Kamerafotos in wenigen Sekunden
+- Screenshot-Serien
+
+💾 **Speicherfresser**
+- Große Dateien (ab 6 MB) und alte Downloads (älter als 6 Monate)
+
+🔍 **Neue Inhalts-Kategorien**
+- Produkte & Shopping, Merkfotos, Gym & Körper, Outfits & Mode, Party & Nachtleben, Gaming, Belege & Kassenzettel, Zeichnungen & Cartoons, Hintergrundbilder, Himmel & Sonnenuntergänge, Wohnung & Möbel
+- 🛡️ Ausweise & Karten und 👶 Kinder sind Schutz-Kategorien – solche Bilder werden nirgends vorausgewählt
+
+Alles auch in „Unnötige Bilder“ anhakbar. Kein neuer Scan nötig.

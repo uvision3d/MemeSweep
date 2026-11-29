@@ -219,6 +219,16 @@ private fun Tile(cand: Candidate, isSelected: Boolean, onClick: () -> Unit, onLo
                     .background(Color.White, CircleShape),
             )
         }
+        if (cand.reasons.firstOrNull()?.startsWith("⭐") == true) {
+            Text(
+                "⭐",
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp),
+            )
+        }
         if (cand.category == Category.MEME && cand.memeScore != null) {
             Text(
                 "${(cand.memeScore * 100).toInt()} %",

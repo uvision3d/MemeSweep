@@ -1,0 +1,30 @@
+{
+ "dim": 512,
+ "count": 22,
+ "memeCount": 8,
+ "logitScale": 100.0,
+ "prompts": [
+  "a meme",
+  "an internet meme with caption text",
+  "a funny image macro with bold white text",
+  "a meme with a white text bar on top",
+  "a reaction image meme",
+  "a funny cartoon meme",
+  "a screenshot of a funny tweet",
+  "a viral joke picture",
+  "a photo taken with a phone camera",
+  "a photo of people",
+  "a selfie",
+  "a photo of food",
+  "a landscape photo",
+  "a photo of an animal",
+  "a photo of a city street",
+  "a photo of a room",
+  "a scanned document",
+  "a receipt or invoice",
+  "a screenshot of a chat conversation",
+  "a screenshot of a phone app",
+  "a photo of a building",
+  "a group photo of friends"
+ ]
+}

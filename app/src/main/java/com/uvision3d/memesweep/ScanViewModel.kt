@@ -10,7 +10,7 @@ import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Category
 import com.uvision3d.memesweep.data.Classifier
-import com.uvision3d.memesweep.data.ImportantDetector
+import com.uvision3d.memesweep.data.ImageAnalyzer
 import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.MediaScanner
 import com.uvision3d.memesweep.data.ScreenSize
@@ -71,41 +71,36 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             val screen = screenSize()
             val now = System.currentTimeMillis()
 
-            val rough = withContext(Dispatchers.Default) {
-                all.asSequence()
-                    .filter { it.id !in kept }
-                    .mapNotNull { Classifier.classify(it, screen, now) }
-                    .toList()
-            }
+            // Alles außer Kamerafotos, Favoriten und "Behalten" wird analysiert.
+            val pool = all.filter { it.id !in kept && !it.isFavorite && !Classifier.isCameraPhoto(it) }
 
-            // Wichtig-Check (QR/Barcodes). Die Semaphore begrenzt die *gesamte* Prüfung
-            // (Bild laden + ML Kit) auf 4 gleichzeitig – sonst werden alle Bilder auf einmal
-            // dekodiert, während ML Kit noch rechnet, und der Speicher läuft voll.
+            // Analyse (QR-Codes + Meme-KI). Die Semaphore begrenzt die *gesamte* Prüfung
+            // (Bild laden + ML) auf 4 gleichzeitig – sonst werden alle Bilder auf einmal
+            // dekodiert, während die KI noch rechnet, und der Speicher läuft voll.
             val cache = withContext(Dispatchers.IO) { CheckCache(getApplication()) }
             val done = AtomicInteger(0)
-            val phase = "Suche nach Tickets & QR-Codes…"
-            _scanState.value = ScanState.Scanning(phase, 0, rough.size)
-            val checked = ImportantDetector(getApplication()).use { detector ->
+            val phase = "KI sucht Memes & schützt Tickets…"
+            _scanState.value = ScanState.Scanning("KI wird geladen…", 0, pool.size)
+            val analyzer = withContext(Dispatchers.IO) { ImageAnalyzer(getApplication()) }
+            val checked = analyzer.use {
                 val permits = Semaphore(PARALLEL_CHECKS)
-                rough.map { cand ->
+                pool.map { item ->
                     async(Dispatchers.IO) {
-                        val cached = cache.get(cand.item)
-                        val reason = if (cached != null) {
-                            cached.ifEmpty { null }
-                        } else {
-                            permits.withPermit { detector.check(cand.item) }
-                                .also { cache.put(cand.item, it) }
-                        }
+                        val analysis = cache.get(item)
+                            ?: permits.withPermit { analyzer.analyze(item) }.also { cache.put(item, it) }
                         val n = done.incrementAndGet()
-                        _scanState.value = ScanState.Scanning(phase, n, rough.size)
+                        _scanState.value = ScanState.Scanning(phase, n, pool.size)
                         if (n % 500 == 0) cache.save()
-                        if (reason != null) cand.copy(importantReason = reason, preselect = false) else cand
+                        Classifier.classify(item, analysis, screen, now)
                     }
-                }.awaitAll()
+                }.awaitAll().filterNotNull()
             }
             withContext(Dispatchers.IO) { cache.save() }
 
-            _candidates.value = checked
+            // Memes: sicherste zuerst. Rest bleibt nach Datum (neueste zuerst) sortiert.
+            _candidates.value = checked.sortedByDescending {
+                if (it.category == Category.MEME) it.memeScore ?: 0f else 0f
+            }
             _selected.value = checked.filter { it.preselect }.map { it.item.id }.toSet()
             _scanState.value = ScanState.Done(all.size)
         }

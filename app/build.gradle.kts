@@ -14,8 +14,8 @@ android {
         applicationId = "com.uvision3d.memesweep"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -35,7 +35,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             // Nur für das Galaxy S25 (arm64) – hält die APK klein.
             ndk { abiFilters += "arm64-v8a" }
@@ -77,4 +77,7 @@ dependencies {
     // QR-/Barcode-Erkennung (Modell ist in der App gebündelt, läuft offline)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+
+    // Meme-KI: MobileCLIP-S0-Bild-Encoder (ONNX), läuft offline auf der CPU
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 }

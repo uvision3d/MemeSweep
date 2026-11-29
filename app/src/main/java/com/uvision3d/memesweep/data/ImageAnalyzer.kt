@@ -11,12 +11,22 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 
+/** Ergebnis der Bildanalyse. */
+data class Analysis(
+    /** Gesetzt, wenn das Bild wichtig aussieht (z. B. QR-Code) – wird nie vorausgewählt. */
+    val importantReason: String?,
+    /** KI-Wahrscheinlichkeit 0..1, dass es ein Meme ist; null wenn das Bild nicht lesbar war. */
+    val memeScore: Float?,
+)
+
 /**
- * Erkennt "wichtige" Bilder, die nie automatisch gelöscht werden sollen.
- * Phase 1: QR-/Barcodes (Tickets, Bordkarten, Impf-/Event-Codes, Überweisungs-QR).
- * Läuft komplett offline mit dem gebündelten ML-Kit-Modell.
+ * Lädt jedes Bild genau einmal (verkleinert, Software-Bitmap) und prüft dann:
+ * 1. QR-/Barcodes (Tickets, Bordkarten, Überweisungs-QR) mit ML Kit – offline
+ * 2. Meme-Wahrscheinlichkeit mit MobileCLIP – offline
  */
-class ImportantDetector(private val context: Context) : AutoCloseable {
+class ImageAnalyzer(private val context: Context) : AutoCloseable {
+
+    private val memeModel = MemeModel(context)
 
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
@@ -31,30 +41,39 @@ class ImportantDetector(private val context: Context) : AutoCloseable {
             .build()
     )
 
-    /** Gibt den Schutz-Grund zurück, oder null wenn kein Code gefunden wurde. */
-    suspend fun check(item: MediaItem): String? {
-        val bitmap = decode(item) ?: return null
+    suspend fun analyze(item: MediaItem): Analysis {
+        val bitmap = decode(item) ?: return Analysis(null, null)
         return try {
-            val codes = withTimeoutOrNull(TIMEOUT_MS) {
-                scanner.process(InputImage.fromBitmap(bitmap, 0)).await()
-            } ?: return null
-            when {
-                codes.isEmpty() -> null
-                codes.any { it.format == Barcode.FORMAT_AZTEC || it.format == Barcode.FORMAT_PDF417 } ->
-                    "Ticket-/Bordkarten-Code"
-                codes.any { it.format == Barcode.FORMAT_QR_CODE } -> "QR-Code"
-                else -> "Barcode"
+            val important = barcodeReason(bitmap)
+            val score = try {
+                memeModel.memeScore(bitmap)
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: Exception) {
-            null
+            Analysis(important, score)
         } finally {
             bitmap.recycle()
         }
     }
 
+    private suspend fun barcodeReason(bitmap: Bitmap): String? = try {
+        val codes = withTimeoutOrNull(TIMEOUT_MS) {
+            scanner.process(InputImage.fromBitmap(bitmap, 0)).await()
+        }
+        when {
+            codes.isNullOrEmpty() -> null
+            codes.any { it.format == Barcode.FORMAT_AZTEC || it.format == Barcode.FORMAT_PDF417 } ->
+                "Ticket-/Bordkarten-Code"
+            codes.any { it.format == Barcode.FORMAT_QR_CODE } -> "QR-Code"
+            else -> "Barcode"
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     /**
      * Dekodiert das Bild verkleinert (längste Seite ≤ 1280 px) als Software-Bitmap.
-     * Hardware-Bitmaps (Standard bei ImageDecoder/loadThumbnail) kann ML Kit nicht effizient lesen.
+     * Hardware-Bitmaps (Standard bei ImageDecoder) kann ML Kit nicht effizient lesen.
      */
     private fun decode(item: MediaItem): Bitmap? = try {
         val source = ImageDecoder.createSource(context.contentResolver, item.uri)
@@ -74,7 +93,10 @@ class ImportantDetector(private val context: Context) : AutoCloseable {
         null
     }
 
-    override fun close() = scanner.close()
+    override fun close() {
+        scanner.close()
+        memeModel.close()
+    }
 
     private companion object {
         const val MAX_SIDE = 1280

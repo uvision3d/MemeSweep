@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.uvision3d.memesweep.ScanState
 import com.uvision3d.memesweep.ScanViewModel
 import com.uvision3d.memesweep.TrainingStats
+import com.uvision3d.memesweep.UpdateState
 import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.Category
 import com.uvision3d.memesweep.data.Group
@@ -77,6 +78,7 @@ fun MainScreen(vm: ScanViewModel) {
     val folders by vm.folders.collectAsStateWithLifecycle()
     val queue by vm.trainingQueue.collectAsStateWithLifecycle()
     val stats by vm.trainingStats.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -140,6 +142,10 @@ fun MainScreen(vm: ScanViewModel) {
             keptCount = vm.keptCount(),
             onOpen = { openCategory = it; screen = Screen.REVIEW },
             onNavigate = { screen = it },
+            update = update,
+            installedVersion = vm.installedVersion(),
+            onInstallUpdate = vm::installUpdate,
+            onCheckUpdate = { vm.checkForUpdate(manual = true) },
         )
     }
 }
@@ -157,6 +163,10 @@ private fun HomeScreen(
     keptCount: Int,
     onOpen: (Category) -> Unit,
     onNavigate: (Screen) -> Unit,
+    update: UpdateState,
+    installedVersion: String,
+    onInstallUpdate: () -> Unit,
+    onCheckUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
     var canManage by remember { mutableStateOf(MediaStore.canManageMedia(context)) }
@@ -192,6 +202,10 @@ private fun HomeScreen(
                             text = { Text("Behalten-Liste leeren ($keptCount)") },
                             onClick = { menuOpen = false; onResetKept() },
                         )
+                        DropdownMenuItem(
+                            text = { Text("⬆️ Nach Updates suchen (v$installedVersion)") },
+                            onClick = { menuOpen = false; onCheckUpdate() },
+                        )
                     }
                 },
             )
@@ -203,6 +217,9 @@ private fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (update !is UpdateState.None) {
+                item { UpdateCard(update, installedVersion, onInstallUpdate) }
+            }
             item { SummaryCard(scanState, candidates, selected) }
 
             // Während eines Re-Scans bleiben die bisherigen Ergebnisse sichtbar.

@@ -28,6 +28,8 @@ import com.uvision3d.memesweep.data.selKeyItemId
 import com.uvision3d.memesweep.data.Tuning
 import com.uvision3d.memesweep.data.TuningStore
 import com.uvision3d.memesweep.data.ZeroShot
+import com.uvision3d.memesweep.update.Release
+import com.uvision3d.memesweep.update.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +45,15 @@ sealed interface ScanState {
     data object Idle : ScanState
     data class Scanning(val phase: String, val done: Int, val total: Int) : ScanState
     data class Done(val totalImages: Int) : ScanState
+}
+
+sealed interface UpdateState {
+    data object None : UpdateState
+    data class Available(val release: Release) : UpdateState
+    data class Downloading(val release: Release, val progress: Float) : UpdateState
+    /** "Unbekannte Apps installieren" muss für MemeSweep einmal erlaubt werden. */
+    data class NeedsPermission(val release: Release) : UpdateState
+    data class Failed(val release: Release?, val error: String) : UpdateState
 }
 
 data class TrainingStats(val positives: Int, val negatives: Int, val personalActive: Boolean)
@@ -93,6 +104,11 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private var loadedForWork: UUID? = null
     private var allItems: List<MediaItem> = emptyList()
 
+    // Muss vor init stehen (Kotlin initialisiert in Text-Reihenfolge).
+    private val updater = Updater(app)
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.None)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+
     init {
         // Hintergrund-Scan beobachten (läuft auch weiter, wenn die App zu ist).
         viewModelScope.launch {
@@ -123,6 +139,48 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         scan()
+        checkForUpdate(manual = false)
+    }
+
+    // ---------- Selbst-Update ----------
+
+    fun installedVersion(): String = updater.installedVersion()
+
+    fun checkForUpdate(manual: Boolean) {
+        viewModelScope.launch {
+            try {
+                val release = updater.checkForUpdate()
+                _update.value = if (release != null) UpdateState.Available(release) else UpdateState.None
+                if (release == null && manual) {
+                    _message.value = "Du hast die neueste Version (${updater.installedVersion()}) ✅"
+                }
+            } catch (e: Exception) {
+                if (manual) _message.value = "Update-Check fehlgeschlagen: ${e.message}"
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val release = when (val s = _update.value) {
+            is UpdateState.Available -> s.release
+            is UpdateState.NeedsPermission -> s.release
+            is UpdateState.Failed -> s.release ?: return
+            else -> return
+        }
+        if (!updater.canInstall()) {
+            _update.value = UpdateState.NeedsPermission(release)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                _update.value = UpdateState.Downloading(release, 0f)
+                val apk = updater.download(release) { p -> _update.value = UpdateState.Downloading(release, p) }
+                _update.value = UpdateState.Available(release)
+                withContext(Dispatchers.IO) { updater.install(apk) }
+            } catch (e: Exception) {
+                _update.value = UpdateState.Failed(release, e.message ?: e.javaClass.simpleName)
+            }
+        }
     }
 
     fun keptCount(): Int = keepStore.count()

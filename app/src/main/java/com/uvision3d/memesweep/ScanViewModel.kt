@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.uvision3d.memesweep.data.Candidate
+import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Category
 import com.uvision3d.memesweep.data.Classifier
 import com.uvision3d.memesweep.data.ImportantDetector
@@ -21,6 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -75,24 +78,32 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     .toList()
             }
 
-            // Wichtig-Check (QR/Barcodes) für alle Kandidaten, 4 parallel.
+            // Wichtig-Check (QR/Barcodes). Die Semaphore begrenzt die *gesamte* Prüfung
+            // (Bild laden + ML Kit) auf 4 gleichzeitig – sonst werden alle Bilder auf einmal
+            // dekodiert, während ML Kit noch rechnet, und der Speicher läuft voll.
+            val cache = withContext(Dispatchers.IO) { CheckCache(getApplication()) }
             val done = AtomicInteger(0)
-            _scanState.value = ScanState.Scanning("Suche nach Tickets & QR-Codes…", 0, rough.size)
+            val phase = "Suche nach Tickets & QR-Codes…"
+            _scanState.value = ScanState.Scanning(phase, 0, rough.size)
             val checked = ImportantDetector(getApplication()).use { detector ->
-                val io = Dispatchers.IO.limitedParallelism(4)
+                val permits = Semaphore(PARALLEL_CHECKS)
                 rough.map { cand ->
-                    async(io) {
-                        val reason = detector.check(cand.item)
-                        val n = done.incrementAndGet()
-                        if (n % 20 == 0 || n == rough.size) {
-                            _scanState.value = ScanState.Scanning(
-                                "Suche nach Tickets & QR-Codes…", n, rough.size,
-                            )
+                    async(Dispatchers.IO) {
+                        val cached = cache.get(cand.item)
+                        val reason = if (cached != null) {
+                            cached.ifEmpty { null }
+                        } else {
+                            permits.withPermit { detector.check(cand.item) }
+                                .also { cache.put(cand.item, it) }
                         }
+                        val n = done.incrementAndGet()
+                        _scanState.value = ScanState.Scanning(phase, n, rough.size)
+                        if (n % 500 == 0) cache.save()
                         if (reason != null) cand.copy(importantReason = reason, preselect = false) else cand
                     }
                 }.awaitAll()
             }
+            withContext(Dispatchers.IO) { cache.save() }
 
             _candidates.value = checked
             _selected.value = checked.filter { it.preselect }.map { it.item.id }.toSet()
@@ -189,5 +200,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val CHUNK_SIZE = 500
+        const val PARALLEL_CHECKS = 4
     }
 }

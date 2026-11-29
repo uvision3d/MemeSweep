@@ -1,0 +1,50 @@
+# Baut bei jedem Versions-Tag (v*) die Release-APK und veröffentlicht sie als GitHub-Release.
+# Die App findet das Release über ihren Update-Check und bietet es zum Installieren an.
+# Release-Notizen = Nachricht des annotierten Tags (git tag -a v0.6.0 -m "…").
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag-Nachricht holen
+        run: git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+
+      - name: Version prüfen
+        run: |
+          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu versionName $version in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: APK bauen
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="MemeSweep-${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)' > notes.md
+          gh release create "$GITHUB_REF_NAME" "$apk" \
+            --title "MemeSweep ${VERSION}" \
+            --notes-file notes.md

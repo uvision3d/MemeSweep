@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -69,6 +70,8 @@ fun ReviewScreen(
     onSelectAll: (Boolean) -> Unit,
     onKeep: () -> Unit,
     onTrash: () -> Unit,
+    onKeepOne: (Candidate) -> Unit,
+    onExcludeFolder: (Candidate) -> Unit,
 ) {
     val context = LocalContext.current
     val selectedHere = candidates.filter { it.item.id in selected }
@@ -161,7 +164,14 @@ fun ReviewScreen(
         )
     }
 
-    preview?.let { PreviewDialog(it) { preview = null } }
+    preview?.let { cand ->
+        PreviewDialog(
+            cand = cand,
+            onDismiss = { preview = null },
+            onKeep = { preview = null; onKeepOne(cand) },
+            onExcludeFolder = { preview = null; onExcludeFolder(cand) },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -222,7 +232,12 @@ private fun Tile(cand: Candidate, isSelected: Boolean, onClick: () -> Unit, onLo
 }
 
 @Composable
-private fun PreviewDialog(cand: Candidate, onDismiss: () -> Unit) {
+private fun PreviewDialog(
+    cand: Candidate,
+    onDismiss: () -> Unit,
+    onKeep: () -> Unit,
+    onExcludeFolder: () -> Unit,
+) {
     val context = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -235,7 +250,7 @@ private fun PreviewDialog(cand: Candidate, onDismiss: () -> Unit) {
                 model = cand.item.uri,
                 contentDescription = cand.item.name,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().aspectRatio(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).aspectRatio(
                     if (cand.item.width > 0 && cand.item.height > 0) {
                         (cand.item.width.toFloat() / cand.item.height).coerceIn(0.4f, 2.5f)
                     } else 1f
@@ -250,6 +265,17 @@ private fun PreviewDialog(cand: Candidate, onDismiss: () -> Unit) {
             Text("Warum: " + cand.reasons.joinToString(", "), style = MaterialTheme.typography.bodySmall)
             cand.importantReason?.let {
                 Text("🛡️ Geschützt: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(onClick = onExcludeFolder, modifier = Modifier.weight(1f)) {
+                    Text("📁 Ordner ignorieren", maxLines = 1)
+                }
+                Button(onClick = onKeep, modifier = Modifier.weight(1f)) {
+                    Text("🤝 Behalten", maxLines = 1)
+                }
             }
         }
     }

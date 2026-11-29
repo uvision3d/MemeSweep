@@ -14,8 +14,8 @@ android {
         applicationId = "com.uvision3d.memesweep"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -58,6 +58,13 @@ kotlin {
     }
 }
 
+// kotlin-stdlib-jdk7/-jdk8 sind seit Kotlin 1.8 in kotlin-stdlib enthalten; alte Versionen
+// kommen nur transitiv rein (ML Kit/WorkManager) und sind teils nicht mehr ladbar.
+configurations.configureEach {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7")
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
     implementation(composeBom)
@@ -76,6 +83,11 @@ dependencies {
 
     // QR-/Barcode-Erkennung (Modell ist in der App gebündelt, läuft offline)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Texterkennung (Latein-Schrift, gebündelt, offline) – Memes haben fast immer Text
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    // Hintergrund-Scan
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
 
     // Meme-KI: MobileCLIP-S0-Bild-Encoder (ONNX), läuft offline auf der CPU

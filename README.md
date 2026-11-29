@@ -37,13 +37,24 @@ private Builds. Damit lässt sich jede neue Version einfach drüberinstallieren.
 - Zero-Shot: Das Bild-Embedding wird mit 22 vorab berechneten Text-Prompts verglichen
   (8 Meme-, 14 Nicht-Meme-Prompts, siehe `assets/prompts.json`). Die Meme-Wahrscheinlichkeit
   ist die Softmax-Summe über die Meme-Prompts.
-- Ab 50 % landet ein Bild unter „Memes“, ab 80 % ist es vorausgewählt.
+- Ab 50 % landet ein Bild unter „Memes“. Vorausgewählt wird es ab 80 % und nur, wenn ML Kit
+  Text darauf erkennt (mindestens 12 Buchstaben oder Ziffern). Seit 0.3.0 gibt es zusätzliche
+  Personen-Prompts („a selfie of a person making a funny face“ …). Vorher wurden Fotos von
+  Leuten mit lustigem Gesicht zu 88–97 % als Meme erkannt, jetzt nur noch zu 1–66 %.
 - Vorverarbeitung: längste Seite auf 256 px, schwarzer Rand zum Quadrat. Es wird nicht
   zugeschnitten, damit der Meme-Text oben und unten erhalten bleibt.
 - Testset aus 40 Memes, 24 Fotos und 8 Rechnungen bei Schwelle 0,7: 37/40 Memes erkannt,
   0 Fehlalarme. Das quantisierte int8-Modell war unbrauchbar.
 - Lizenz: Für das Modell gelten Apples Bedingungen (`assets/MOBILECLIP_LICENSE.txt`).
   Für private Nutzung ok, vor einer Veröffentlichung prüfen.
+
+## Seit 0.3.0
+
+- Der Scan läuft als WorkManager-Job mit Vordergrund-Benachrichtigung (`mediaProcessing`, bzw.
+  `dataSync` vor Android 15) und arbeitet auch bei geschlossener App oder ausgeschaltetem Display weiter.
+- Ordner lassen sich ausschließen: über das Menü oder direkt aus der Vorschau
+  („📁 Ordner ignorieren“). Unterordner sind mit eingeschlossen.
+- In der Vorschau kann man einzelne Bilder mit „🤝 Behalten“ markieren.
 
 ## Roadmap
 

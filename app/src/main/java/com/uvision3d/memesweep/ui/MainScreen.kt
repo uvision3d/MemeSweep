@@ -1,7 +1,11 @@
 package com.uvision3d.memesweep.ui
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.MediaStore
 import android.provider.Settings
 import android.text.format.Formatter
@@ -63,10 +67,16 @@ fun MainScreen(vm: ScanViewModel) {
     val candidates by vm.candidates.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
     var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
+    var showFolders by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) { if (scanState is ScanState.Idle) vm.scan() }
+    // Für die Fortschritts-Benachrichtigung des Hintergrund-Scans (Android 13+).
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     LaunchedEffect(message) {
         message?.let {
             snackbar.showSnackbar(it)
@@ -75,7 +85,10 @@ fun MainScreen(vm: ScanViewModel) {
     }
 
     val cat = openCategory
-    if (cat != null) {
+    if (showFolders) {
+        BackHandler { showFolders = false }
+        FoldersScreen(folders, onBack = { showFolders = false }, onToggle = vm::setFolderExcluded)
+    } else if (cat != null) {
         BackHandler { openCategory = null }
         ReviewScreen(
             category = cat,
@@ -87,6 +100,8 @@ fun MainScreen(vm: ScanViewModel) {
             onSelectAll = { vm.selectAll(cat, it) },
             onKeep = { vm.keepSelected(cat) },
             onTrash = { vm.trashSelected(cat) },
+            onKeepOne = { vm.keep(listOf(it.item.id)) },
+            onExcludeFolder = vm::excludeFolderOf,
         )
     } else {
         HomeScreen(
@@ -98,6 +113,7 @@ fun MainScreen(vm: ScanViewModel) {
             onResetKept = vm::resetKept,
             keptCount = vm.keptCount(),
             onOpen = { openCategory = it },
+            onFolders = { showFolders = true },
         )
     }
 }
@@ -113,6 +129,7 @@ private fun HomeScreen(
     onResetKept: () -> Unit,
     keptCount: Int,
     onOpen: (Category) -> Unit,
+    onFolders: () -> Unit,
 ) {
     val context = LocalContext.current
     var canManage by remember { mutableStateOf(MediaStore.canManageMedia(context)) }
@@ -132,6 +149,10 @@ private fun HomeScreen(
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
+                            text = { Text("📁 Ordner ausschließen") },
+                            onClick = { menuOpen = false; onFolders() },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Behalten-Liste leeren ($keptCount)") },
                             onClick = { menuOpen = false; onResetKept() },
                         )
@@ -148,7 +169,8 @@ private fun HomeScreen(
         ) {
             item { SummaryCard(scanState, candidates, selected) }
 
-            if (scanState is ScanState.Done) {
+            // Während eines Re-Scans bleiben die bisherigen Ergebnisse sichtbar.
+            if (scanState is ScanState.Done || candidates.isNotEmpty()) {
                 items(Category.entries) { category ->
                     val list = candidates.filter { it.category == category }
                     CategoryCard(category, list, selected) { onOpen(category) }

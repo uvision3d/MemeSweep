@@ -1,6 +1,6 @@
 {
  "dim": 512,
- "count": 22,
+ "count": 32,
  "memeCount": 8,
  "logitScale": 100.0,
  "prompts": [
@@ -25,6 +25,16 @@
   "a screenshot of a chat conversation",
   "a screenshot of a phone app",
   "a photo of a building",
-  "a group photo of friends"
+  "a group photo of friends",
+  "a photo of a man",
+  "a photo of a child",
+  "a selfie of a person making a funny face",
+  "a mirror selfie",
+  "a photo of a person posing for the camera",
+  "a casual snapshot of a friend",
+  "a photo of a person eating",
+  "a selfie taken in a car",
+  "a photo of a person holding something",
+  "a portrait photo of a bald man"
  ]
 }

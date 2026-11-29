@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 enum class Category(val title: String, val subtitle: String, val emoji: String) {
     MEME(
         "Memes",
-        "Von der KI erkannt – ab 80 % Sicherheit vorausgewählt",
+        "Von der KI erkannt – ab 80 % und mit Text vorausgewählt",
         "😂",
     ),
     SCREENSHOT(
@@ -48,6 +48,12 @@ object Classifier {
     const val MEME_SHOW = 0.5f
     /** Ab hier wird ein Meme vorausgewählt. */
     const val MEME_PRESELECT = 0.8f
+    /** Mindestens so viele Buchstaben/Ziffern, damit ein Meme vorausgewählt wird ("FOCUS"-Shirt = 5). */
+    const val MIN_TEXT_CHARS = 12
+
+    /** Bilder, die überhaupt analysiert werden. */
+    fun inPool(item: MediaItem, kept: Set<Long>) =
+        item.id !in kept && !item.isFavorite && !isCameraPhoto(item)
 
     private val RECENT_MS = TimeUnit.DAYS.toMillis(7)
 
@@ -91,11 +97,14 @@ object Classifier {
             )
         }
 
-        // --- Meme (KI) ---
+        // --- Meme (KI + Texterkennung) ---
         if (score != null && score >= MEME_SHOW) {
             val reasons = mutableListOf("KI: ${(score * 100).roundToInt()} % Meme")
+            val chars = analysis?.textChars
+            val hasText = chars != null && chars >= MIN_TEXT_CHARS
+            reasons += if (hasText) "Text erkannt" else "kein Text → nicht vorausgewählt"
             source(path)?.let { reasons += "aus $it" }
-            return build(Category.MEME, reasons, preselect = score >= MEME_PRESELECT)
+            return build(Category.MEME, reasons, preselect = score >= MEME_PRESELECT && hasText)
         }
 
         // --- Screenshot ---

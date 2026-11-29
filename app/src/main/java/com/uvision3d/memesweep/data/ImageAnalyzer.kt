@@ -7,6 +7,8 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
@@ -17,6 +19,8 @@ data class Analysis(
     val importantReason: String?,
     /** KI-Wahrscheinlichkeit 0..1, dass es ein Meme ist; null wenn das Bild nicht lesbar war. */
     val memeScore: Float?,
+    /** Anzahl erkannter Buchstaben/Ziffern (nur bei Meme-Verdacht geprüft, sonst null). */
+    val textChars: Int? = null,
 )
 
 /**
@@ -41,6 +45,8 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
             .build()
     )
 
+    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
     suspend fun analyze(item: MediaItem): Analysis {
         val bitmap = decode(item) ?: return Analysis(null, null)
         return try {
@@ -50,10 +56,21 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
             } catch (e: Exception) {
                 null
             }
-            Analysis(important, score)
+            // Texterkennung nur bei Meme-Verdacht: Fotos von Leuten mit lustigem Gesicht sehen
+            // für die KI wie Memes aus, haben aber (fast) nie Text drauf.
+            val text = if (score != null && score >= Classifier.MEME_SHOW) textChars(bitmap) else null
+            Analysis(important, score, text)
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private suspend fun textChars(bitmap: Bitmap): Int? = try {
+        withTimeoutOrNull(TIMEOUT_MS) {
+            textRecognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
+        }?.text?.count { it.isLetterOrDigit() }
+    } catch (e: Exception) {
+        null
     }
 
     private suspend fun barcodeReason(bitmap: Bitmap): String? = try {
@@ -95,6 +112,7 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
 
     override fun close() {
         scanner.close()
+        textRecognizer.close()
         memeModel.close()
     }
 

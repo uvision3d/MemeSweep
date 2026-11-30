@@ -76,6 +76,7 @@ fun TrainTab(
                 answeredNow = 0
             }
         }
+        PageIntro("Bring der App bei, was für dich unnütz ist: nach links wischen = unnütz, nach rechts = behalten. Ab 5 Antworten je Sorte lernt sie deinen Geschmack und findet mehr Passendes. „Anwenden“ übernimmt deine Antworten.")
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
                 "🗑️ ${stats.junk} unnütz · 💚 ${stats.keep} behalten" +

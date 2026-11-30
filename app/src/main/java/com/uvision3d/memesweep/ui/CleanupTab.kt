@@ -85,8 +85,11 @@ fun CleanupTab(
             emptyText = if (junkCategories.isEmpty()) "Wähle oben aus, was für dich unnütz ist ☝️" else "Nichts Unnützes gefunden ✨",
             header = {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
-                    LargeTitle("Aufräumen") {
-                        TextAction("↻", enabled = scanState !is ScanState.Scanning, onClick = onRescan)
+                    Column {
+                        LargeTitle("Aufräumen") {
+                            TextAction("↻", enabled = scanState !is ScanState.Scanning, onClick = onRescan)
+                        }
+                        PageIntro("Hier findest du Bilder, die du wahrscheinlich nicht brauchst – sortiert nach Unnütz-Score. Du legst fest, was unnütz ist und was geschützt bleibt. Angehakte Bilder löschst du unten; sie liegen danach 30 Tage im Papierkorb.")
                     }
                 }
                 if (justUpdated) {

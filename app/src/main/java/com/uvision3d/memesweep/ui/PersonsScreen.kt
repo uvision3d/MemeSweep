@@ -153,6 +153,7 @@ fun PersonsScreen(
             TextAction(if (editing) "Fertig" else "Bearbeiten", enabled = persons.isNotEmpty() || editing) { editing = !editing }
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
+            item { PageIntro("Schütze Fotos von bestimmten Menschen. Die App erkennt Gesichter direkt auf deinem Handy: Benenne unten eine Gesichts-Gruppe oder wähle einen Kontakt. Fotos geschützter Personen erscheinen nie als unnütz.") }
             item {
                 SectionHeader("Deine Personen")
                 InsetGroup {

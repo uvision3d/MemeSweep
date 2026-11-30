@@ -53,7 +53,12 @@ fun BrowseTab(
             onPreview = onPreview,
             emptyText = if (shownCategories.isEmpty()) "Hak oben Kategorien an, um sie anzuzeigen ☝️" else "Keine Bilder in diesen Kategorien ✨",
             header = {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "title") { LargeTitle("Stöbern") }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
+                    androidx.compose.foundation.layout.Column {
+                        LargeTitle("Stöbern")
+                        PageIntro("Schau dir deine Bilder nach Kategorien an – auch mehrere gleichzeitig. Hier wird nichts vorgeschlagen oder vorausgewählt: Du entscheidest selbst, was du behältst oder löschst.")
+                    }
+                }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "panel") {
                     CategoryPanel(
                         title = "Kategorien anzeigen",

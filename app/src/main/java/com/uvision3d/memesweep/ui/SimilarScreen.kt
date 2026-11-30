@@ -63,6 +63,12 @@ fun SimilarScreen(
                 header = {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "segments") {
                         Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "Zeigt Bilder, die dem Ausgangsbild ⭐ ähneln – egal in welcher Kategorie. Oben wählst du, wie ähnlich sie sein müssen. Praktisch, um Serien und Kopien auf einen Schlag aufzuräumen.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Ios.colors.secondaryLabel,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
                             Segmented(Similarity.entries, level, { it.label }, onLevel)
                             Text(
                                 if (others == 0) "Keine weiteren Bilder in dieser Stufe – probier eine gröbere."

@@ -95,6 +95,17 @@ fun TextAction(text: String, color: Color = Ios.colors.blue, enabled: Boolean = 
     )
 }
 
+/** Kurze Erklärung oben auf einer Seite: was diese Seite / Funktion bewirkt. */
+@Composable
+fun PageIntro(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Ios.colors.secondaryLabel,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
+    )
+}
+
 /** Überschrift über einer Listen-Gruppe (iOS: klein, grau, Großbuchstaben). */
 @Composable
 fun SectionHeader(text: String) {

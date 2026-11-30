@@ -66,7 +66,10 @@ fun SettingsTab(
         Modifier.fillMaxSize().background(Ios.colors.background),
         contentPadding = PaddingValues(bottom = 40.dp),
     ) {
-        item { LargeTitle("Einstellungen") }
+        item {
+            LargeTitle("Einstellungen")
+            PageIntro("Stell ein, wie streng die App sortiert und was sie berücksichtigt. Änderungen wirken sofort – ein neuer Scan ist nicht nötig.")
+        }
 
         if (update !is UpdateState.None) {
             item { Column(Modifier.padding(top = 12.dp)) { UpdateBanner(update, installedVersion, onInstallUpdate) } }

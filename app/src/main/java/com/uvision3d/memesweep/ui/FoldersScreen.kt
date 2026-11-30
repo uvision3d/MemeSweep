@@ -1,72 +1,45 @@
 package com.uvision3d.memesweep.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.uvision3d.memesweep.Folder
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Unterseite der Einstellungen: Ordner, die nie durchsucht werden. */
 @Composable
 fun FoldersScreen(
     folders: List<Folder>,
     onBack: () -> Unit,
     onToggle: (String, Boolean) -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("📁 Ordner ausschließen") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
-                    }
-                },
-            )
-        },
-    ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+    Column(Modifier.fillMaxSize().background(Ios.colors.background)) {
+        NavBar(title = "Ordner", backLabel = "Einstellungen", onBack = onBack)
+        LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
             item {
-                Text(
-                    "Bilder in ausgeschlossenen Ordnern (inkl. Unterordnern) werden nie vorgeschlagen. " +
-                        "Perfekt für deine Meme-Sammlung, die bleiben soll 😎",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
+                SectionFooter(
+                    "Bilder in ausgeschalteten Ordnern (inkl. Unterordnern) werden nie vorgeschlagen – " +
+                        "perfekt für Sammlungen, die bleiben sollen 😎",
                 )
             }
-            if (folders.isEmpty()) {
-                item { Text("Noch keine Ordner – erst scannen lassen.", Modifier.padding(16.dp)) }
-            }
-            items(folders, key = { it.path }) { folder ->
-                ListItem(
-                    headlineContent = { Text(folder.path.trimEnd('/').substringAfterLast('/')) },
-                    supportingContent = {
-                        Column {
-                            Text(folder.path, style = MaterialTheme.typography.bodySmall)
-                            Text("${folder.count} Bilder", style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    trailingContent = {
-                        Switch(checked = folder.excluded, onCheckedChange = { onToggle(folder.path, it) })
-                    },
-                )
-                HorizontalDivider()
+            item {
+                SectionHeader("Ordner in deiner Galerie")
+                InsetGroup {
+                    if (folders.isEmpty()) GroupRow("Noch keine Ordner – erst scannen lassen")
+                    folders.forEachIndexed { i, f ->
+                        if (i > 0) RowDivider()
+                        GroupRow(
+                            title = f.path.trimEnd('/').substringAfterLast('/'),
+                            subtitle = "${f.count} Bilder · ${f.path.trimEnd('/')}",
+                            trailing = { IosSwitch(!f.excluded) { on -> onToggle(f.path, !on) } },
+                        )
+                    }
+                }
+                SectionFooter("Schalter an = wird durchsucht, aus = ignoriert.")
             }
         }
     }

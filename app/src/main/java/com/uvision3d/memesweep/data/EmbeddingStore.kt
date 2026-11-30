@@ -1,5 +1,6 @@
 package com.uvision3d.memesweep.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Half
 import java.io.BufferedInputStream
@@ -23,6 +24,8 @@ class EmbeddingStore(context: Context) {
     private var out: DataOutputStream? = null
 
     /** Lädt alle Fingerabdrücke, Schlüssel = [key]. */
+    // Absichtlich: float16-Bits werden roh als Short gespeichert/gelesen.
+    @SuppressLint("HalfFloat")
     fun loadAll(): HashMap<String, FloatArray> {
         val map = HashMap<String, FloatArray>()
         if (!file.exists()) return map
@@ -41,6 +44,8 @@ class EmbeddingStore(context: Context) {
         return map
     }
 
+    // Absichtlich: float16-Bits werden roh als Short gespeichert/gelesen.
+    @SuppressLint("HalfFloat")
     @Synchronized
     fun append(item: MediaItem, embedding: FloatArray) {
         val o = out ?: DataOutputStream(BufferedOutputStream(FileOutputStream(file, true), 1 shl 16)).also { out = it }

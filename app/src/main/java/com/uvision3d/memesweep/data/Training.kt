@@ -1,5 +1,6 @@
 package com.uvision3d.memesweep.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Half
 import androidx.core.content.edit
@@ -25,6 +26,8 @@ class TrainingStore(context: Context) {
 
     data class Example(val junk: Boolean, val embedding: FloatArray)
 
+    // Absichtlich: float16-Bits werden roh als Short gespeichert/gelesen.
+    @SuppressLint("HalfFloat")
     fun loadAll(): LinkedHashMap<Long, Example> {
         val map = LinkedHashMap<Long, Example>()
         if (!file.exists()) return map
@@ -43,6 +46,8 @@ class TrainingStore(context: Context) {
         return map
     }
 
+    // Absichtlich: float16-Bits werden roh als Short gespeichert/gelesen.
+    @SuppressLint("HalfFloat")
     @Synchronized
     fun add(examples: List<Pair<Long, Example>>) {
         if (examples.isEmpty()) return

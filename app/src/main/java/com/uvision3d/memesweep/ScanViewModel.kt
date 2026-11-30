@@ -363,6 +363,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         val cats = _junkCategories.value
         val t = tuningStore.snapshot()
         val model = personal
+        // Eigene Funde (außerhalb deiner Kategorien) erst, wenn das Modell genug "Behalten" kennt –
+        // sonst hält es nach vielen Löschungen schnell alles für unnütz.
+        val ownFindsAllowed = labels.count { !it.value } >= MIN_KEEP_FOR_OWN_FINDS
         val out = ArrayList<Candidate>()
         for (s in scored) {
             val label = labels[s.item.id]
@@ -374,7 +377,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 label == true -> 1f
                 base != null && p != null -> (1 - t.personalWeight) * (base.score ?: 0f) + t.personalWeight * p
                 base != null -> base.score ?: 0f
-                p != null && p >= t.junkShow -> p
+                // Geschützte Bilder (Kinder, Ausweise, QR) nie als eigener Fund des Trainings.
+                p != null && p >= t.junkShow && ownFindsAllowed && s.shield == null -> p
                 else -> continue
             }
             val reasons = ArrayList<String>()
@@ -394,10 +398,12 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 reasons = reasons,
                 importantReason = s.shield,
                 score = score,
-                preselect = score >= t.junkPreselect && s.shield == null && (t.cameraPreselect || !camera),
+                preselect = t.preselectEnabled && score >= t.junkPreselect && s.shield == null &&
+                    (t.cameraPreselect || !camera),
             )
         }
-        out.sortByDescending { it.score ?: 0f }
+        // Geschützte Bilder ans Ende – sie werden nie vorausgewählt und sollen oben nicht stören.
+        out.sortWith(compareBy<Candidate> { it.importantReason != null }.thenByDescending { it.score ?: 0f })
 
         val before = _junk.value.map { it.item.id }.toSet()
         _junk.value = out
@@ -506,6 +512,16 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Unnütz-Kategorien ----------
+
+    private val _preselectEnabled = MutableStateFlow(tuningStore.snapshot().preselectEnabled)
+    /** Schalter "Vorauswahl" in "Aufräumen". */
+    val preselectEnabled: StateFlow<Boolean> = _preselectEnabled.asStateFlow()
+
+    fun setPreselectEnabled(on: Boolean) {
+        tuningStore.save(tuningStore.snapshot().copy(preselectEnabled = on))
+        _preselectEnabled.value = on
+        computeJunk(resetSelection = true)
+    }
 
     fun setJunkCategory(category: Category, on: Boolean) {
         val updated = if (on) _junkCategories.value + category else _junkCategories.value - category
@@ -705,5 +721,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val CHUNK_SIZE = 500
         const val LARGE_BYTES = 6_000_000L
+        const val MIN_KEEP_FOR_OWN_FINDS = 15
     }
 }

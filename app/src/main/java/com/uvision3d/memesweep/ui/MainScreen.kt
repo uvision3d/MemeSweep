@@ -67,6 +67,7 @@ fun MainScreen(vm: ScanViewModel) {
     val junkCategories by vm.junkCategories.collectAsStateWithLifecycle()
     val installIntent by vm.installIntent.collectAsStateWithLifecycle()
     val justUpdated by vm.justUpdated.collectAsStateWithLifecycle()
+    val preselectEnabled by vm.preselectEnabled.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableStateOf(Tab.CLEANUP) }
     var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
@@ -133,6 +134,8 @@ fun MainScreen(vm: ScanViewModel) {
                     onRescan = vm::scan,
                     justUpdated = justUpdated,
                     onDismissJustUpdated = vm::dismissJustUpdated,
+                    preselectEnabled = preselectEnabled,
+                    onPreselectChange = vm::setPreselectEnabled,
                 )
                 Tab.BROWSE -> {
                     val cat = openCategory

@@ -1,7 +1,13 @@
 package com.uvision3d.memesweep.ui
 
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.uvision3d.memesweep.data.Group
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,15 +58,12 @@ fun CleanupTab(
     onRescan: () -> Unit,
     justUpdated: Boolean = false,
     onDismissJustUpdated: () -> Unit = {},
+    preselectEnabled: Boolean = true,
+    onPreselectChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val sel = remember(junk, selected) { junk.filter { it.selKey in selected } }
     val allSelected = junk.isNotEmpty() && sel.size == junk.size
-    // Pillen: angehakte zuerst, dann alle anderen mit Treffern (Schutz-Kategorien nie).
-    val pills = remember(junkCategories, counts) {
-        Category.entries.filter { !it.protect && (it in junkCategories || (counts[it] ?: 0) > 0) }
-            .sortedByDescending { it in junkCategories }
-    }
 
     Box(Modifier.fillMaxSize().background(Ios.colors.background)) {
         PhotoGrid(
@@ -89,22 +92,19 @@ fun CleanupTab(
                 item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
                     Hero(scanState, junk.size, junk.sumOf { it.item.sizeBytes }, sel.size, sel.sumOf { it.item.sizeBytes })
                 }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "pills") {
-                    Column {
-                        Text(
-                            "Was ist für dich unnütz?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ios.colors.secondaryLabel,
-                            modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(pills, key = { it.name }) { cat ->
-                                val on = cat in junkCategories
-                                Pill("${cat.emoji} ${cat.title} ${counts[cat] ?: 0}", on) { onToggleCategory(cat, !on) }
-                            }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "categories") {
+                    JunkCategoryPanel(junkCategories, counts, onToggleCategory)
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "preselect") {
+                    Column(Modifier.padding(top = 12.dp)) {
+                        InsetGroup {
+                            GroupRow(
+                                title = "Vorauswahl",
+                                subtitle = if (preselectEnabled) "Sichere Funde sind schon angehakt" else "Aus – du hakst alles selbst an",
+                                emoji = "✅",
+                                emojiTint = Ios.colors.green.copy(alpha = 0.2f),
+                                trailing = { IosSwitch(preselectEnabled, onPreselectChange) },
+                            )
                         }
                     }
                 }
@@ -133,6 +133,65 @@ fun CleanupTab(
             onDelete = onDeleteSelected,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+/**
+ * "Was ist für dich unnütz?" als aufklappbare iOS-Liste: zugeklappt eine Zusammenfassung,
+ * aufgeklappt alle Kategorien untereinander, nach Gruppen, mit Häkchen zum An-/Abwählen.
+ */
+@Composable
+private fun JunkCategoryPanel(
+    selected: Set<Category>,
+    counts: Map<Category, Int>,
+    onToggle: (Category, Boolean) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val active = Category.entries.filter { it in selected }
+    Column(Modifier.padding(top = 20.dp)) {
+        InsetGroup {
+            GroupRow(
+                title = "Was ist für dich unnütz?",
+                subtitle = if (active.isEmpty()) "Noch nichts ausgewählt – tippe zum Auswählen"
+                else active.joinToString(" · ") { "${it.emoji} ${it.title}" },
+                trailing = {
+                    Text(
+                        if (expanded) "Fertig" else "Ändern",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Ios.colors.blue,
+                    )
+                },
+                onClick = { expanded = !expanded },
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                for (group in Group.entries) {
+                    val cats = Category.entries.filter { it.group == group && !it.protect }
+                    SectionHeader(group.title.substringAfter(' '))
+                    InsetGroup {
+                        cats.forEachIndexed { i, cat ->
+                            if (i > 0) RowDivider(inset = 58)
+                            val on = cat in selected
+                            GroupRow(
+                                title = cat.title,
+                                subtitle = "${counts[cat] ?: 0} Bilder",
+                                emoji = cat.emoji,
+                                onClick = { onToggle(cat, !on) },
+                                trailing = {
+                                    Text(
+                                        if (on) "✓" else "",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Ios.colors.blue,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+                SectionFooter("👶 Kinder und 🪪 Ausweise sind geschützt und können nicht als unnütz markiert werden.")
+            }
+        }
     }
 }
 

@@ -71,20 +71,32 @@ class TrainingStore(context: Context) {
  */
 class PersonalModel private constructor(private val w: FloatArray, private val b: Float) {
 
-    /** Wahrscheinlichkeit 0..1, dass du das Bild unnütz findest. */
-    fun predict(embedding: FloatArray): Float = sigmoid(Vec.dot(w, embedding) + b)
+    /**
+     * Wahrscheinlichkeit, dass du das Bild unnütz findest – bewusst auf 2–97 % begrenzt:
+     * Das Modell soll nie "100 % sicher" sein, nur weil es wenige Gegenbeispiele kennt.
+     */
+    fun predict(embedding: FloatArray): Float = sigmoid(Vec.dot(w, embedding) + b).coerceIn(0.02f, 0.97f)
 
     companion object {
         const val MIN_PER_CLASS = 5
         /** Neueste Beispiele, die ins Training gehen (hält es auch nach Monaten schnell). */
         const val MAX_EXAMPLES = 4000
+        /** Höchstens so viel mal mehr Beispiele der häufigeren Sorte als der selteneren. */
+        private const val MAX_RATIO = 3
 
         /** Trainiert ein Modell, oder null wenn zu wenige Beispiele da sind. */
         fun train(all: List<Pair<FloatArray, Boolean>>): PersonalModel? {
-            val examples = if (all.size > MAX_EXAMPLES) all.takeLast(MAX_EXAMPLES) else all
+            // Ausbalancieren: Wer tausende Bilder löscht (= "unnütz") und nur 10 behält, würde sonst ein
+            // Modell bekommen, das fast alles für unnütz hält. Von der häufigeren Sorte zählen nur die
+            // neuesten MAX_RATIO × (Anzahl der selteneren).
+            val recent = if (all.size > MAX_EXAMPLES) all.takeLast(MAX_EXAMPLES) else all
+            val junkEx = recent.filter { it.second }
+            val keepEx = recent.filter { !it.second }
+            if (junkEx.size < MIN_PER_CLASS || keepEx.size < MIN_PER_CLASS) return null
+            val cap = MAX_RATIO * minOf(junkEx.size, keepEx.size)
+            val examples = junkEx.takeLast(cap) + keepEx.takeLast(cap)
             val pos = examples.count { it.second }
             val neg = examples.size - pos
-            if (pos < MIN_PER_CLASS || neg < MIN_PER_CLASS) return null
 
             val dim = examples.first().first.size
             val w = FloatArray(dim)
@@ -93,7 +105,7 @@ class PersonalModel private constructor(private val w: FloatArray, private val b
             val wPos = examples.size / (2f * pos)
             val wNeg = examples.size / (2f * neg)
             val lr = 2f
-            val l2 = 1e-3f
+            val l2 = 1e-2f // stärker regularisiert → weniger übermütige Vorhersagen
             val grad = FloatArray(dim)
             repeat(EPOCHS) {
                 grad.fill(0f)
@@ -151,6 +163,7 @@ class TuningStore(context: Context) {
         junkShow = prefs.getFloat("junk_show", 0.7f),
         personalWeight = prefs.getFloat("personal_weight", 0.5f),
         cameraPreselect = prefs.getBoolean("camera_preselect", false),
+        preselectEnabled = prefs.getBoolean("preselect_enabled", true),
         memeShow = prefs.getFloat("meme_show", 0.5f),
         minTextChars = prefs.getInt("min_text", 12),
     )
@@ -160,6 +173,7 @@ class TuningStore(context: Context) {
         putFloat("junk_show", t.junkShow)
         putFloat("personal_weight", t.personalWeight)
         putBoolean("camera_preselect", t.cameraPreselect)
+        putBoolean("preselect_enabled", t.preselectEnabled)
         putFloat("meme_show", t.memeShow)
         putInt("min_text", t.minTextChars)
     }
@@ -176,6 +190,8 @@ data class Tuning(
     val personalWeight: Float,
     /** Dürfen Kamerafotos vorausgewählt werden? */
     val cameraPreselect: Boolean,
+    /** Vorauswahl in "Aufräumen" überhaupt an? (Schalter direkt im Tab) */
+    val preselectEnabled: Boolean = true,
     /** Ab hier zählt ein Bild als Meme. */
     val memeShow: Float,
     /** So viel Text braucht ein Meme, um als sicher zu gelten. */

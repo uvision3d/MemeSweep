@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.uvision3d.memesweep.TrainCard
 import com.uvision3d.memesweep.TrainingStats
 import com.uvision3d.memesweep.data.MediaItem
 import com.uvision3d.memesweep.data.PersonalModel
@@ -58,14 +59,14 @@ import kotlin.math.sign
  */
 @Composable
 fun TrainTab(
-    queue: List<MediaItem>,
+    queue: List<TrainCard>,
     stats: TrainingStats,
     onLabel: (Long, Boolean) -> Unit,
     onApply: () -> Unit,
 ) {
     var skipped by remember { mutableStateOf(setOf<Long>()) }
     var answeredNow by remember { mutableIntStateOf(0) }
-    val cards = remember(queue, skipped) { queue.filter { it.id !in skipped } }
+    val cards = remember(queue, skipped) { queue.filter { it.item.id !in skipped } }
     val goal = PersonalModel.MIN_PER_CLASS
     val progress = (minOf(stats.junk, goal) + minOf(stats.keep, goal)) / (2f * goal)
 
@@ -76,11 +77,11 @@ fun TrainTab(
                 answeredNow = 0
             }
         }
-        PageIntro("Bring der App bei, was für dich unnütz ist: nach links wischen = unnütz, nach rechts = behalten. Ab 5 Antworten je Sorte lernt sie deinen Geschmack und findet mehr Passendes. „Anwenden“ übernimmt deine Antworten.")
+        PageIntro("Bring der App bei, was für dich unnütz ist: nach links wischen = unnütz, nach rechts = behalten. Ab 5× „Unnütz“ und 5× „Behalten“ lernt sie deinen Geschmack und findet mehr Passendes. „Anwenden“ übernimmt deine Antworten.")
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
-                "🗑️ ${stats.junk} unnütz · 💚 ${stats.keep} behalten" +
-                    if (stats.personalActive) " · 🧠 Modell aktiv" else "",
+                if (stats.personalActive) "🗑️ ${stats.junk}× unnütz · 💚 ${stats.keep}× behalten · 🧠 dein Modell ist aktiv"
+                else "🗑️ ${minOf(stats.junk, goal)} von $goal× unnütz · 💚 ${minOf(stats.keep, goal)} von $goal× behalten",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Ios.colors.secondaryLabel,
             )
@@ -93,7 +94,7 @@ fun TrainTab(
                     drawStopIndicator = {},
                 )
                 Text(
-                    "Ab $goal Antworten je Sorte lernt die App deinen Geschmack.",
+                    "Noch ${maxOf(0, goal - stats.junk)}× „Unnütz“ und ${maxOf(0, goal - stats.keep)}× „Behalten“, dann lernt die App mit.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ios.colors.tertiaryLabel,
                     modifier = Modifier.padding(top = 4.dp),
@@ -115,11 +116,11 @@ fun TrainTab(
             } else {
                 // Nächste Karte dahinter (leicht kleiner), aktuelle oben drauf.
                 cards.getOrNull(1)?.let { next ->
-                    key(next.id) { CardFace(next, Modifier.graphicsLayer { scaleX = 0.94f; scaleY = 0.94f; alpha = 0.7f }) }
+                    key(next.item.id) { CardFace(next.item, Modifier.graphicsLayer { scaleX = 0.94f; scaleY = 0.94f; alpha = 0.7f }) }
                 }
-                key(cards.first().id) {
-                    SwipeCard(cards.first()) { junk ->
-                        onLabel(cards.first().id, junk)
+                key(cards.first().item.id) {
+                    SwipeCard(cards.first().item) { junk ->
+                        onLabel(cards.first().item.id, junk)
                         answeredNow++
                     }
                 }
@@ -127,14 +128,29 @@ fun TrainTab(
         }
 
         cards.firstOrNull()?.let { current ->
+            // Woher kommt das Bild – und warum fragt die App?
+            Column(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (current.categories.isNotEmpty()) {
+                    Text(
+                        current.categories.joinToString("  ·  ") { "${it.emoji} ${it.title}" },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Ios.colors.label,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Text(current.reason, style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel, textAlign = TextAlign.Center)
+            }
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 24.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundButton("🗑️", Ios.colors.red, "Unnütz") { onLabel(current.id, true); answeredNow++ }
-                RoundButton("⏭️", Ios.colors.secondaryLabel, "Weiß nicht", small = true) { skipped = skipped + current.id }
-                RoundButton("💚", Ios.colors.green, "Behalten") { onLabel(current.id, false); answeredNow++ }
+                RoundButton("🗑️", Ios.colors.red, "Unnütz") { onLabel(current.item.id, true); answeredNow++ }
+                RoundButton("⏭️", Ios.colors.secondaryLabel, "Weiß nicht", small = true) { skipped = skipped + current.item.id }
+                RoundButton("💚", Ios.colors.green, "Behalten") { onLabel(current.item.id, false); answeredNow++ }
             }
         }
     }

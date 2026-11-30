@@ -70,6 +70,9 @@ sealed interface UpdateState {
     data class Failed(val release: Release?, val error: String) : UpdateState
 }
 
+/** Eine Trainings-Karte: Bild + woher es kommt (Kategorien) + warum die App fragt. */
+data class TrainCard(val item: MediaItem, val categories: List<Category>, val reason: String)
+
 /** junk = Antworten "unnütz", keep = "behalten". */
 data class TrainingStats(val junk: Int, val keep: Int, val personalActive: Boolean)
 
@@ -147,9 +150,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val _folders = MutableStateFlow<List<Folder>>(emptyList())
     val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
 
-    private val _trainingQueue = MutableStateFlow<List<MediaItem>>(emptyList())
+    private val _trainingQueue = MutableStateFlow<List<TrainCard>>(emptyList())
     /** Bilder, bei denen die App am unsichersten ist – für den Trainings-Modus. */
-    val trainingQueue: StateFlow<List<MediaItem>> = _trainingQueue.asStateFlow()
+    val trainingQueue: StateFlow<List<TrainCard>> = _trainingQueue.asStateFlow()
 
     private val _trainingStats = MutableStateFlow(TrainingStats(0, 0, false))
     val trainingStats: StateFlow<TrainingStats> = _trainingStats.asStateFlow()
@@ -494,18 +497,28 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
      * Trainings-Vorschläge: Bilder, bei denen die App am unsichersten ist (Score nahe 50 %),
      * aus allen Bereichen – auch Kamerafotos, damit sie lernt, was du wirklich behalten willst.
      */
-    private fun buildTrainingQueue(cats: Set<Category>, model: PersonalModel?): List<MediaItem> =
+    private fun buildTrainingQueue(cats: Set<Category>, model: PersonalModel?): List<TrainCard> =
         scored.asSequence()
             .filter { it.embedding != null && it.item.id !in labels }
             .map { s ->
-                val base = s.members.filter { it.category in cats }.maxOfOrNull { it.score ?: 0f }
+                val inCats = s.members.filter { it.category in cats && (it.score ?: 0f) > 0f }
+                val base = inCats.maxOfOrNull { it.score ?: 0f }
                 val p = s.embedding?.let { model?.predict(it) }
                 val uncertainty = when {
                     p != null -> abs(p - 0.5f)
                     base != null -> abs(base - 0.6f)
                     else -> 0.45f // nicht in deinen Kategorien – ab und zu trotzdem fragen
                 }
-                s.item to uncertainty
+                // Für die Anzeige: Herkunft (Screenshots/Messenger/…) + Inhalt (Memes/Natur/…)
+                val shown = (s.members.filter { it.category.group == com.uvision3d.memesweep.data.Group.SOURCE } +
+                    s.members.filter { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT })
+                    .map { it.category }.distinct().take(2)
+                val reason = when {
+                    p != null -> "Die App ist unsicher: ${Classifier.pct(p)} unnütz laut deinem Training"
+                    base != null -> "Die App ist unsicher: ${Classifier.pct(base)} unnütz laut deinen Kategorien"
+                    else -> "Passt in keine deiner Unnütz-Kategorien – ist es trotzdem unnütz?"
+                }
+                TrainCard(s.item, shown, reason) to uncertainty
             }
             .sortedBy { it.second }
             .take(150)
@@ -832,7 +845,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun label(id: Long, junk: Boolean, applyNow: Boolean = false) {
         addLabels(listOf(id), junk)
-        _trainingQueue.update { q -> q.filter { it.id != id } }
+        _trainingQueue.update { q -> q.filter { it.item.id != id } }
         if (applyNow) {
             computeJunk(resetSelection = false)
             _message.value = if (junk) "Gemerkt: unnütz 🗑️" else "Gemerkt: behalten 💚"

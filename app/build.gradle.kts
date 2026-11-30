@@ -14,8 +14,8 @@ android {
         applicationId = "com.uvision3d.memesweep"
         minSdk = 31
         targetSdk = 36
-        versionCode = 24
-        versionName = "0.12.2"
+        versionCode = 25
+        versionName = "0.12.3"
     }
 
     signingConfigs {

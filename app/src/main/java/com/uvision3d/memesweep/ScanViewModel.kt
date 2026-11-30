@@ -98,7 +98,7 @@ data class FaceCluster(val id: Int, val members: List<Pair<MediaItem, Face>>)
 data class PersonInfo(val person: Person, val photoCount: Int)
 
 /** Ein Kontakt mit Profilbild (für "Aus Kontakten hinzufügen"). */
-data class ContactInfo(val id: Long, val name: String, val photoUri: android.net.Uri)
+data class ContactInfo(val id: Long, val name: String, val photoUri: android.net.Uri?)
 
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -721,6 +721,52 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         savePersons(list)
     }
 
+    /**
+     * Gesichts-Gruppe mit einem Kontakt verknüpfen: Gibt es den Kontakt schon als Person, bekommt sie die
+     * Gesichter dieser Gruppe als zusätzliche Vorlagen (= die Erkennung lernt dazu). Sonst entsteht eine neue,
+     * geschützte Person mit Kontakt-ID; das Profilbild kommt als weitere Vorlage dazu, wenn ein Gesicht darin steckt.
+     */
+    fun linkClusterToContact(cluster: FaceCluster, contact: ContactInfo) {
+        val embs = cluster.members.map { it.second.embedding }
+        viewModelScope.launch {
+            val list = personStore.load().toMutableList()
+            val idx = list.indexOfFirst { it.contactId == contact.id || it.name.trim().equals(contact.name.trim(), ignoreCase = true) }
+            if (idx >= 0) {
+                val p = list[idx]
+                list[idx] = p.copy(
+                    embeddings = (p.embeddings + embs).takeLast(PersonStore.MAX_EMBEDDINGS),
+                    contactId = p.contactId ?: contact.id,
+                )
+                _message.value = "${cluster.members.size} Fotos mit ${p.name} verknüpft – die Erkennung lernt dazu 🧠"
+            } else {
+                val app = getApplication<Application>()
+                val photoUri = contact.photoUri
+                val photoFace = if (photoUri == null) null else withContext(Dispatchers.IO) {
+                    try {
+                        val bmp = android.graphics.ImageDecoder.decodeBitmap(
+                            android.graphics.ImageDecoder.createSource(app.contentResolver, photoUri),
+                        ) { d, _, _ -> d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE }
+                        FaceFinder(app).use { it.find(bmp) }?.firstOrNull()
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                val (item, face) = cluster.members.first()
+                list += Person(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = contact.name,
+                    protect = true,
+                    embeddings = (listOfNotNull(photoFace?.embedding) + embs).take(PersonStore.MAX_EMBEDDINGS),
+                    coverUri = item.uri.toString(),
+                    coverBox = face.box,
+                    contactId = contact.id,
+                )
+                _message.value = "${contact.name} ist jetzt verknüpft und geschützt 🛡️"
+            }
+            savePersons(list)
+        }
+    }
+
     fun setPersonProtect(id: String, protect: Boolean) =
         savePersons(personStore.load().map { if (it.id == id) it.copy(protect = protect) else it })
 
@@ -744,7 +790,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }.sortedByDescending { it.score }
     }
 
-    /** Kontakte mit Profilbild (braucht die Berechtigung READ_CONTACTS). */
+    /** Alle Kontakte, mit oder ohne Profilbild (braucht die Berechtigung READ_CONTACTS). */
     suspend fun contactsWithPhotos(): List<ContactInfo> = withContext(Dispatchers.IO) {
         val out = ArrayList<ContactInfo>()
         val cr = getApplication<Application>().contentResolver
@@ -755,13 +801,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 android.provider.ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
                 android.provider.ContactsContract.Contacts.PHOTO_URI,
             ),
-            "${android.provider.ContactsContract.Contacts.PHOTO_URI} IS NOT NULL",
+            null,
             null,
             "${android.provider.ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE NOCASE",
         )?.use { c ->
             while (c.moveToNext()) {
-                val uri = c.getString(2) ?: continue
-                out += ContactInfo(c.getLong(0), c.getString(1) ?: "?", android.net.Uri.parse(uri))
+                val name = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                out += ContactInfo(c.getLong(0), name, c.getString(2)?.let(android.net.Uri::parse))
             }
         }
         out
@@ -780,12 +826,17 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             _message.value = "${contact.name} ist schon in deiner Liste 👤"
             return
         }
+        val photoUri = contact.photoUri
+        if (photoUri == null) {
+            _message.value = "${contact.name} hat kein Profilbild – tippe unten ein Gesicht aus der Galerie an und verknüpf es mit dem Kontakt 📇"
+            return
+        }
         viewModelScope.launch {
             val app = getApplication<Application>()
             val face = withContext(Dispatchers.IO) {
                 try {
                     val bmp = android.graphics.ImageDecoder.decodeBitmap(
-                        android.graphics.ImageDecoder.createSource(app.contentResolver, contact.photoUri),
+                        android.graphics.ImageDecoder.createSource(app.contentResolver, photoUri),
                     ) { d, _, _ -> d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE }
                     FaceFinder(app).use { it.find(bmp) }?.firstOrNull()
                 } catch (e: Exception) {
@@ -804,7 +855,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 name = contact.name,
                 protect = true,
                 embeddings = (listOf(face.embedding) + similar).take(PersonStore.MAX_EMBEDDINGS),
-                coverUri = contact.photoUri.toString(),
+                coverUri = photoUri.toString(),
                 coverBox = face.box,
                 contactId = contact.id,
             )

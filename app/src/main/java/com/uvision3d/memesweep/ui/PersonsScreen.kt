@@ -1,5 +1,7 @@
 package com.uvision3d.memesweep.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
@@ -130,6 +132,7 @@ fun PersonsScreen(
     onAddContact: (ContactInfo) -> Unit,
     onDeletePerson: (String) -> Unit = {},
     isContactAdded: (ContactInfo) -> Boolean = { false },
+    onLinkCluster: (FaceCluster, ContactInfo) -> Unit = { _, _ -> },
 ) {
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<PersonInfo?>(null) }
@@ -137,6 +140,8 @@ fun PersonsScreen(
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf<FaceCluster?>(null) }
     var contacts by remember { mutableStateOf<List<ContactInfo>?>(null) }
+    // Gesichts-Gruppe, die gerade mit einem Kontakt verknüpft wird (Kontaktliste im Verknüpfen-Modus).
+    var linking by remember { mutableStateOf<FaceCluster?>(null) }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) scope.launch { contacts = loadContacts() }
     }
@@ -180,9 +185,10 @@ fun PersonsScreen(
                             FaceAvatar(p.coverUri, p.coverBox, 44.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(p.name, style = MaterialTheme.typography.bodyLarge, color = Ios.colors.label)
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, color = Ios.colors.label)
                                 Text(
-                                    "${info.photoCount} Fotos erkannt · " + if (p.protect) "🛡️ geschützt" else "nicht geschützt",
+                                    "${info.photoCount} Fotos · ${p.embeddings.size} Vorlagen" + (if (p.contactId != null) " · 📇" else "") +
+                                        if (p.protect) " · 🛡️" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Ios.colors.secondaryLabel,
                                 )
@@ -205,7 +211,7 @@ fun PersonsScreen(
                 InsetGroup {
                     GroupRow(
                         "Aus Kontakten hinzufügen",
-                        subtitle = "Profilbild als Vorlage nehmen",
+                        subtitle = "Profilbild als Vorlage – ohne Bild: unten ein Gesicht verknüpfen",
                         emoji = "📇",
                         emojiTint = Ios.colors.accent.copy(alpha = 0.2f),
                         chevron = true,
@@ -234,7 +240,7 @@ fun PersonsScreen(
                             }
                         }
                     }
-                    SectionFooter("Tippe auf ein Gesicht, um es zu benennen und zu schützen. Alles bleibt auf deinem Handy.")
+                    SectionFooter("Tippe auf ein Gesicht, um es zu benennen oder mit einem Kontakt zu verknüpfen. Jede Zuordnung ist eine neue Vorlage – so erkennt Kash die Person immer besser. Alles bleibt auf deinem Handy.")
                 }
             }
         }
@@ -260,69 +266,158 @@ fun PersonsScreen(
 
     naming?.let { cluster ->
         var name by remember(cluster.id) { mutableStateOf("") }
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { naming = null },
-            containerColor = Ios.colors.elevated,
-            titleContentColor = Ios.colors.label,
-            textContentColor = Ios.colors.secondaryLabel,
-            icon = { FaceAvatar(cluster.members.first().first.uri.toString(), cluster.members.first().second.box, 72.dp) },
-            title = { Text("Wer ist das?") },
-            text = {
-                Column {
-                    Text("${cluster.members.size} Fotos in dieser Gruppe.")
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Ios.colors.card,
+            contentColor = Ios.colors.label,
+        ) {
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 640.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item {
+                    FaceAvatar(cluster.members.first().first.uri.toString(), cluster.members.first().second.box, 84.dp)
+                    Text("Wer ist das?", style = MaterialTheme.typography.titleLarge, color = Ios.colors.label, modifier = Modifier.padding(top = 10.dp))
+                    Text("${cluster.members.size} Fotos in dieser Gruppe", style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
+                    // Weitere Gesichter der Gruppe – zum Prüfen, ob wirklich immer dieselbe Person drauf ist.
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        cluster.members.drop(1).take(6).forEach { (item, face) -> FaceAvatar(item.uri.toString(), face.box, 40.dp) }
+                    }
+                }
+                item {
+                    IosButton(
+                        "📇  Mit Kontakt verknüpfen",
+                        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+                    ) { linking = cluster; naming = null; openContacts() }
+                    Text(
+                        "Der Kontakt bekommt diese Gesichter als Vorlage – Kash lernt ihn so besser zu erkennen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ios.colors.secondaryLabel,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                item {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
                         singleLine = true,
-                        placeholder = { Text("z. B. Ich, Mama, Lisa") },
-                        modifier = Modifier.padding(top = 8.dp),
+                        placeholder = { Text("…oder Namen eingeben, z. B. Ich, Mama") },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     )
-                    if (persons.isNotEmpty()) {
-                        Text("…oder gehört zu:", modifier = Modifier.padding(top = 12.dp))
-                        persons.forEach { info ->
-                            TextButton(onClick = { onNameCluster(cluster, info.person.name, info.person.id); naming = null }) {
-                                Text("👤 ${info.person.name}", color = Ios.colors.accent)
+                    IosButton(
+                        "🛡️  Als neue Person schützen",
+                        filled = false,
+                        enabled = name.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) { onNameCluster(cluster, name, null); naming = null }
+                }
+                if (persons.isNotEmpty()) {
+                    item {
+                        Text(
+                            "…oder gehört zu",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Ios.colors.label,
+                            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp),
+                        )
+                    }
+                    items(persons, key = { it.person.id }) { info ->
+                        val p = info.person
+                        androidx.compose.foundation.layout.Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onNameCluster(cluster, p.name, p.id); naming = null }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FaceAvatar(p.coverUri, p.coverBox, 44.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, color = Ios.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${p.embeddings.size} Vorlagen" + if (p.contactId != null) " · 📇 Kontakt" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Ios.colors.secondaryLabel,
+                                )
                             }
+                            Text("+ ${cluster.members.size}", style = MaterialTheme.typography.labelLarge, color = Ios.colors.accentDark)
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { onNameCluster(cluster, name, null); naming = null }, enabled = name.isNotBlank()) {
-                    Text("Schützen 🛡️", color = Ios.colors.accent, style = MaterialTheme.typography.titleMedium)
-                }
-            },
-            dismissButton = { TextButton(onClick = { naming = null }) { Text("Abbrechen", color = Ios.colors.accent) } },
-        )
+            }
+        }
     }
 
     contacts?.let { list ->
+        val link = linking
         ModalBottomSheet(
-            onDismissRequest = { contacts = null },
+            onDismissRequest = { contacts = null; linking = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Ios.colors.background,
             contentColor = Ios.colors.label,
         ) {
-            Text("Kontakt wählen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+            Text(
+                if (link != null) "Mit welchem Kontakt verknüpfen?" else "Kontakt wählen",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            if (link != null) {
+                Text(
+                    "${link.members.size} Gesichter werden diesem Kontakt als Vorlage zugeordnet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ios.colors.secondaryLabel,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
             if (list.isEmpty()) {
                 Text(
-                    "Keine Kontakte mit Profilbild gefunden.",
+                    "Keine Kontakte gefunden.",
                     color = Ios.colors.secondaryLabel,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
                 )
             }
+            var query by remember { mutableStateOf("") }
+            val shown = remember(list, query) {
+                val q = query.trim()
+                if (q.isEmpty()) list else list.filter { it.name.contains(q, ignoreCase = true) }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text("🔍 Suchen (${list.size} Kontakte)") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             LazyColumn(Modifier.fillMaxWidth().height(520.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(list, key = { it.id }) { c ->
+                items(shown, key = { it.id }) { c ->
                     val added = isContactAdded(c)
                     androidx.compose.foundation.layout.Row(
                         Modifier.fillMaxWidth()
-                            .clickable(enabled = !added) { onAddContact(c); contacts = null }
+                            .clickable(enabled = link != null || !added) {
+                                if (link != null) onLinkCluster(link, c) else onAddContact(c)
+                                contacts = null
+                                linking = null
+                            }
                             .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .then(if (added) Modifier.alpha(0.45f) else Modifier),
+                            .then(if (added && link == null) Modifier.alpha(0.45f) else Modifier),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FaceAvatar(c.photoUri.toString(), null, 40.dp)
+                        if (c.photoUri != null) {
+                            FaceAvatar(c.photoUri.toString(), null, 40.dp)
+                        } else {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(Ios.colors.accentTint), contentAlignment = Alignment.Center) {
+                                Text(c.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = Ios.colors.accentDark)
+                            }
+                        }
                         Spacer(Modifier.width(12.dp))
                         Text(
                             c.name,
@@ -331,7 +426,15 @@ fun PersonsScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (added) Text("✓ bereits hinzugefügt", style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
+                        if (added) {
+                            Text(
+                                if (link != null) "schon da · Fotos dazu" else "✓ bereits hinzugefügt",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (link != null) Ios.colors.accentDark else Ios.colors.secondaryLabel,
+                            )
+                        } else if (c.photoUri == null && link == null) {
+                            Text("kein Profilbild", style = MaterialTheme.typography.bodySmall, color = Ios.colors.tertiaryLabel)
+                        }
                     }
                 }
             }

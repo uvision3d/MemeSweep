@@ -239,6 +239,7 @@ fun MainScreen(vm: ScanViewModel) {
                 onNameCluster = { c, name, existing -> vm.nameCluster(c, name, existing) },
                 loadContacts = { vm.contactsWithPhotos() },
                 onAddContact = vm::addPersonFromContact,
+                onLinkCluster = vm::linkClusterToContact,
                 onDeletePerson = vm::deletePerson,
                 isContactAdded = vm::isContactAdded,
             )

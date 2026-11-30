@@ -1,3 +1,8 @@
+**Neu in 0.13.2** – Gesichter mit Kontakten verknüpfen 📇
+- „Wer ist das?“ ist jetzt ein Sheet: oben weitere Gesichter der Gruppe zum Prüfen, dann **„Mit Kontakt verknüpfen“**
+- Jede Zuordnung (Kontakt, Name oder „gehört zu“) wird eine neue **Vorlage** – so erkennt Kash die Person immer besser. Bei jeder Person steht jetzt, wie viele Vorlagen sie hat
+- Kontaktliste zeigt **alle** Kontakte (vorher nur die mit Profilbild) und hat eine Suche
+
 **Neu in 0.13.1** – Feinschliff fürs neue Design
 - Trainieren: Die Bildkarte ist jetzt viel größer, der Kopfbereich kompakter. Die ganze Seite scrollt wie alle anderen Seiten (wischen geht weiter nach links/rechts)
 - Einstellungen: neuer Schalter **Darstellung: System / Hell / Dunkel** (Standard: wie dein Handy)

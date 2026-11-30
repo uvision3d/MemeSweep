@@ -12,7 +12,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import com.uvision3d.memesweep.ui.SplashScreen
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +46,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             MemeSweepTheme {
-                App()
+                // Ladebildschirm nur beim Start der App (nicht beim Drehen o. Ä.), mindestens 3 Sekunden.
+                // Die App lädt darunter schon (Scan, Daten), danach blendet das Logo sanft aus.
+                var splash by rememberSaveable { mutableStateOf(savedInstanceState == null) }
+                LaunchedEffect(Unit) {
+                    if (splash) {
+                        delay(SPLASH_MS)
+                        splash = false
+                    }
+                }
+                Box(Modifier.fillMaxSize()) {
+                    App()
+                    AnimatedVisibility(visible = splash, enter = EnterTransition.None, exit = fadeOut(tween(450))) {
+                        SplashScreen()
+                    }
+                }
             }
         }
     }
@@ -100,3 +124,6 @@ private fun App() {
 }
 
 private const val RESULT_OK = android.app.Activity.RESULT_OK
+
+/** Mindestdauer des Ladebildschirms. */
+private const val SPLASH_MS = 3_000L

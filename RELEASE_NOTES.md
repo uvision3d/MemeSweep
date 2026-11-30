@@ -1,3 +1,6 @@
+**Neu in 0.13.4**
+- **Ladebildschirm** beim Start: Kash-Logo auf Teal, mindestens 3 Sekunden – die App lädt im Hintergrund schon weiter
+
 **Neu in 0.13.3**
 - „Keep & Geschützte anzeigen“: Am Ende der Liste trennt jetzt ein **deutlicher Abschnitt** („ab hier: Geschützt“ / „ab hier: Keep“) mit Erklärung die eingeblendeten Bilder vom Trash
 

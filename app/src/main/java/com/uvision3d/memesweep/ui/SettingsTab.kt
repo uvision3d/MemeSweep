@@ -4,7 +4,19 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,9 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,7 +88,21 @@ fun SettingsTab(
         }
 
         item {
-            SectionHeader("🎚️ Kash Score")
+            SectionHeader("Darstellung")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Segmented(UiMode.entries, UiModeStore.mode, { it.label }) { UiModeStore.set(context, it) }
+            }
+            SectionFooter(
+                when (UiModeStore.mode) {
+                    UiMode.SYSTEM -> "Folgt der Einstellung deines Handys (gerade ${if (androidx.compose.foundation.isSystemInDarkTheme()) "dunkel" else "hell"})."
+                    UiMode.LIGHT -> "Kash ist immer hell – egal, was am Handy eingestellt ist."
+                    UiMode.DARK -> "Kash ist immer dunkel – egal, was am Handy eingestellt ist."
+                },
+            )
+        }
+
+        item {
+            SectionHeader("Kash Score")
             InsetGroup {
                 SliderRow("Vorauswählen ab Kash Score", score(t.junkPreselect), t.junkPreselect, 0.5f..0.99f,
                     onChange = { t = t.copy(junkPreselect = it) }, onDone = { onTuning(t) })
@@ -196,33 +219,57 @@ private fun SliderRow(
             Text(title, style = MaterialTheme.typography.titleSmall, color = Ios.colors.label, modifier = Modifier.weight(1f))
             Text(value, style = MaterialTheme.typography.labelLarge, color = Ios.colors.accentDark)
         }
-        Slider(
-            value = current,
-            onValueChange = onChange,
-            onValueChangeFinished = onDone,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Ios.colors.accent,
-                activeTrackColor = Ios.colors.accent,
-                inactiveTrackColor = Ios.colors.fill,
-            ),
-        )
+        KashSlider(current, range, onChange, onDone)
     }
 }
 
-/** Grüner iOS-Schalter. */
+/** Schieberegler wie im Board: runde Spur in Teal, runder weißer Knopf mit Teal-Rand. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KashSlider(
+    current: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+) {
+    val accent = Ios.colors.accent
+    val fill = Ios.colors.fill
+    Slider(
+        value = current,
+        onValueChange = onChange,
+        onValueChangeFinished = onDone,
+        valueRange = range,
+        thumb = {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .shadow(3.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(3.dp, accent, CircleShape),
+            )
+        },
+        track = { state ->
+            val f = ((state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(fill)) {
+                Box(Modifier.fillMaxWidth(f).height(6.dp).clip(CircleShape).background(accent))
+            }
+        },
+    )
+}
+
+/** Schalter wie im Board: Pille in Teal (an) oder Grau (aus), weißer Knopf. */
 @Composable
 fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onChange,
-        colors = SwitchDefaults.colors(
-            checkedTrackColor = Ios.colors.keep,
-            checkedThumbColor = Color.White,
-            checkedBorderColor = Color.Transparent,
-            uncheckedTrackColor = Ios.colors.fill,
-            uncheckedThumbColor = Color.White,
-            uncheckedBorderColor = Color.Transparent,
-        ),
-    )
+    val knobX by animateDpAsState(if (checked) 22.dp else 0.dp, label = "knob")
+    Box(
+        Modifier
+            .size(width = 52.dp, height = 30.dp)
+            .clip(CircleShape)
+            .background(if (checked) Ios.colors.accent else Ios.colors.fill)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(3.dp),
+    ) {
+        Box(Modifier.offset(x = knobX).size(24.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
+    }
 }

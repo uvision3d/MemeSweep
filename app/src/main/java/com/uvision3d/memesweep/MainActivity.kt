@@ -31,6 +31,7 @@ import com.uvision3d.memesweep.ui.PermissionScreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.uvision3d.memesweep.ui.UiModeStore.load(this)
         // Weiße Statusleisten-Symbole auf dem grünen Kopfbereich.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {

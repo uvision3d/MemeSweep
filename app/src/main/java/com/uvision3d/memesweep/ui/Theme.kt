@@ -1,6 +1,10 @@
 package com.uvision3d.memesweep.ui
 
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -144,9 +148,33 @@ private val KashTypography = Typography(
     labelSmall = s(11, 14, FontWeight.ExtraBold),
 )
 
+/** Darstellung: wie das System (Standard), immer hell oder immer dunkel. Wird in den Einstellungen umgeschaltet. */
+enum class UiMode(val label: String) { SYSTEM("System"), LIGHT("Hell"), DARK("Dunkel") }
+
+object UiModeStore {
+    private const val PREFS = "ui"
+    private const val KEY = "ui_mode"
+    var mode by mutableStateOf(UiMode.SYSTEM)
+        private set
+
+    fun load(context: Context) {
+        val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        mode = UiMode.entries.firstOrNull { it.name == name } ?: UiMode.SYSTEM
+    }
+
+    fun set(context: Context, value: UiMode) {
+        mode = value
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, value.name).apply()
+    }
+}
+
 @Composable
 fun MemeSweepTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = when (UiModeStore.mode) {
+        UiMode.SYSTEM -> isSystemInDarkTheme()
+        UiMode.LIGHT -> false
+        UiMode.DARK -> true
+    }
     val c = if (dark) Dark else Light
     // Material-Komponenten (Slider, Switch, Sheets …) übernehmen die Kash-Farben.
     val scheme = if (dark) {

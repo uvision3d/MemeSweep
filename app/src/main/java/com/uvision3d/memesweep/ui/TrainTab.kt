@@ -6,7 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -75,94 +75,104 @@ fun TrainTab(
     val cards = remember(queue, skipped) { queue.filter { it.item.id !in skipped } }
     val goal = PersonalModel.MIN_PER_CLASS
 
-    Column(Modifier.fillMaxSize().background(Ios.colors.background)) {
-        LargeTitle(
-            "Trainieren",
-            subtitle = "Links wischen = Trash, rechts = Keep. Ab 5× Trash und 5× Keep lernt Kash deinen Geschmack.",
-            extraBottom = 36.dp,
-            content = {
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    if (stats.personalActive) {
-                        HeaderStat("🗑️ Trash", "${stats.junk}×", 1f)
-                        HeaderStat("💚 Keep", "${stats.keep}×", 1f)
-                        HeaderStat("🧠 Modell", "aktiv", 1f)
-                    } else {
-                        HeaderStat("🗑️ Trash", "${minOf(stats.junk, goal)} von $goal", minOf(stats.junk, goal) / goal.toFloat())
-                        HeaderStat("💚 Keep", "${minOf(stats.keep, goal)} von $goal", minOf(stats.keep, goal) / goal.toFloat())
+    // Wie die anderen Seiten: alles scrollt zusammen (Kopf, Karte, Buttons). Die Karte bekommt einen
+    // festen, großen Anteil der Bildschirmhöhe; wischen geht nur waagrecht, senkrecht wird gescrollt.
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ios.colors.background)) {
+        val cardHeight = (maxHeight * 0.58f).coerceIn(300.dp, 620.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            LargeTitle(
+                "Trainieren",
+                extraBottom = 36.dp,
+                content = {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        if (stats.personalActive) {
+                            HeaderStat("🗑️ Trash", "${stats.junk}×", 1f)
+                            HeaderStat("💚 Keep", "${stats.keep}×", 1f)
+                            HeaderStat("🧠 Modell", "aktiv", 1f)
+                        } else {
+                            HeaderStat("🗑️ Trash", "${minOf(stats.junk, goal)} von $goal", minOf(stats.junk, goal) / goal.toFloat())
+                            HeaderStat("💚 Keep", "${minOf(stats.keep, goal)} von $goal", minOf(stats.keep, goal) / goal.toFloat())
+                        }
                     }
-                }
-            },
-        ) {
-            TextAction("Anwenden", enabled = answeredNow > 0) {
-                onApply()
-                answeredNow = 0
-            }
-        }
-        // Begrenzte Höhe + eigenes Scrollen: aufgeklappt hat die Liste ~30 Kategorien.
-        Column(Modifier.pullUp(36.dp).heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-            CategoryPanel(
-                title = "Trainieren für",
-                emptyText = "Alle Bilder – tippe, um gezielt Kategorien zu trainieren",
-                choices = com.uvision3d.memesweep.data.Category.entries.filter { !it.protect },
-                selected = trainCategories,
-                counts = counts,
-                onToggle = onToggleTrainCategory,
-                emoji = "🎯",
-                topPadding = 0.dp,
-                footer = "Du bekommst nur Karten aus den angehakten Kategorien. Nichts angehakt = alle Bilder.",
-            )
-        }
-        Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (cards.isEmpty()) {
-                Text(
-                    if (trainCategories.isEmpty()) "Alles beantwortet 🎉\nTippe oben auf „Anwenden“."
-                    else "In diesen Kategorien ist alles beantwortet 🎉\nWähl oben andere oder tippe auf „Anwenden“.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Ios.colors.secondaryLabel,
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                // Nächste Karte dahinter (leicht kleiner), aktuelle oben drauf.
-                cards.getOrNull(1)?.let { next ->
-                    key(next.item.id) { CardFace(next.item, Modifier.graphicsLayer { scaleX = 0.94f; scaleY = 0.94f; alpha = 0.7f }) }
-                }
-                key(cards.first().item.id) {
-                    SwipeCard(cards.first().item) { junk ->
-                        onLabel(cards.first().item.id, junk)
-                        answeredNow++
-                    }
-                }
-            }
-        }
-
-        cards.firstOrNull()?.let { current ->
-            // Woher kommt das Bild – und warum fragt die App?
-            Column(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                },
             ) {
-                if (current.categories.isNotEmpty()) {
+                TextAction("Anwenden", enabled = answeredNow > 0) {
+                    onApply()
+                    answeredNow = 0
+                }
+            }
+            Column(Modifier.pullUp(36.dp)) {
+                CategoryPanel(
+                    title = "Trainieren für",
+                    emptyText = "Alle Bilder",
+                    choices = com.uvision3d.memesweep.data.Category.entries.filter { !it.protect },
+                    selected = trainCategories,
+                    counts = counts,
+                    onToggle = onToggleTrainCategory,
+                    emoji = "🎯",
+                    topPadding = 0.dp,
+                    footer = "Du bekommst nur Karten aus den angehakten Kategorien. Nichts angehakt = alle Bilder.",
+                )
+            }
+            Box(
+                Modifier.fillMaxWidth().height(cardHeight).padding(horizontal = 24.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (cards.isEmpty()) {
                     Text(
-                        current.categories.joinToString("  ·  ") { "${it.emoji} ${it.title}" },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Ios.colors.label,
+                        if (trainCategories.isEmpty()) "Alles beantwortet 🎉\nTippe oben auf „Anwenden“."
+                        else "In diesen Kategorien ist alles beantwortet 🎉\nWähl oben andere oder tippe auf „Anwenden“.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Ios.colors.secondaryLabel,
                         textAlign = TextAlign.Center,
                     )
+                } else {
+                    // Nächste Karte dahinter (leicht kleiner), aktuelle oben drauf.
+                    cards.getOrNull(1)?.let { next ->
+                        key(next.item.id) { CardFace(next.item, Modifier.fillMaxSize().graphicsLayer { scaleX = 0.93f; scaleY = 0.93f; translationY = 28f; alpha = 0.8f }) }
+                    }
+                    key(cards.first().item.id) {
+                        SwipeCard(cards.first().item) { junk ->
+                            onLabel(cards.first().item.id, junk)
+                            answeredNow++
+                        }
+                    }
                 }
-                Text(current.reason, style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel, textAlign = TextAlign.Center)
             }
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoundButton("✕", Ios.colors.red, "Trash", filled = true) { onLabel(current.item.id, true); answeredNow++ }
-                RoundButton("🤷‍♂️", Ios.colors.secondaryLabel, "Weiß nicht", small = true) { skipped = skipped + current.item.id }
-                RoundButton("♥", Ios.colors.keep, "Keep", filled = true) { onLabel(current.item.id, false); answeredNow++ }
+
+            cards.firstOrNull()?.let { current ->
+                // Woher kommt das Bild – und warum fragt die App?
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (current.categories.isNotEmpty()) {
+                        Text(
+                            current.categories.joinToString("  ·  ") { "${it.emoji} ${it.title}" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Ios.colors.label,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Text(current.reason, style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel, textAlign = TextAlign.Center)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoundButton("✕", Ios.colors.red, "Trash", filled = true) { onLabel(current.item.id, true); answeredNow++ }
+                    RoundButton("🤷‍♂️", Ios.colors.secondaryLabel, "Weiß nicht", small = true) { skipped = skipped + current.item.id }
+                    RoundButton("♥", Ios.colors.keep, "Keep", filled = true) { onLabel(current.item.id, false); answeredNow++ }
+                }
             }
+            Text(
+                "Links wischen = Trash, rechts = Keep. Ab je 5 Antworten lernt Kash deinen Geschmack – „Anwenden“ übernimmt sie.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ios.colors.tertiaryLabel,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            )
         }
     }
 }
@@ -183,7 +193,7 @@ private fun SwipeCard(item: MediaItem, onSwiped: (junk: Boolean) -> Unit) {
                     rotationZ = offset.value / widthPx * 12f
                 }
                 .pointerInput(item.id) {
-                    detectDragGestures(
+                    detectHorizontalDragGestures(
                         onDragEnd = {
                             scope.launch {
                                 if (abs(offset.value) > threshold) {
@@ -198,7 +208,7 @@ private fun SwipeCard(item: MediaItem, onSwiped: (junk: Boolean) -> Unit) {
                         onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
                     ) { change, drag ->
                         change.consume()
-                        scope.launch { offset.snapTo(offset.value + drag.x) }
+                        scope.launch { offset.snapTo(offset.value + drag) }
                     }
                 },
         ) {

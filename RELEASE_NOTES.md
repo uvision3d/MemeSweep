@@ -1,3 +1,8 @@
+**Neu in 0.13.1** – Feinschliff fürs neue Design
+- Trainieren: Die Bildkarte ist jetzt viel größer, der Kopfbereich kompakter. Die ganze Seite scrollt wie alle anderen Seiten (wischen geht weiter nach links/rechts)
+- Einstellungen: neuer Schalter **Darstellung: System / Hell / Dunkel** (Standard: wie dein Handy)
+- Einstellungen: Schieberegler und Schalter im Kash-Look (runder Knopf, Teal), kein komisches 🎚️-Symbol mehr
+
 **Neu in 0.13.0** – MemeSweep heißt jetzt **Kash** 💸 (Keep + Trash)
 - Komplett neues Design „Fresh Teal“: grüner Kopfbereich, weiße Karten mit weichem Schatten, Schrift Nunito Sans
 - Aufräumen: großer **Ring** zeigt, wie viel MB du ausgewählt hast, darunter Trash / Ausgewählt / Geschützt

@@ -137,6 +137,19 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private var scored: List<Scored> = emptyList()
     private var personal: PersonalModel? = null
     private var labels: Map<Long, Boolean> = emptyMap()
+    /** Per Button "Behalten" behaltene Bilder (KeepStore). */
+    private var keptIds: Set<Long> = emptySet()
+
+    /** Behalten = Button "Behalten" ODER im Training "behalten". */
+    private fun isKept(id: Long) = id in keptIds || labels[id] == false
+
+    private val _showKept = MutableStateFlow(false)
+    /** Schalter "Behaltene anzeigen" in "Aufräumen". */
+    val showKept: StateFlow<Boolean> = _showKept.asStateFlow()
+
+    private val _keptCount = MutableStateFlow(0)
+    /** Wie viele Bilder du behalten hast (beide Arten zusammen). */
+    val keptCount: StateFlow<Int> = _keptCount.asStateFlow()
 
     // Muss vor init stehen (Kotlin initialisiert in Text-Reihenfolge).
     private val updater = Updater(app)
@@ -262,8 +275,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Scan & Einsortieren ----------
 
-    fun keptCount(): Int = keepStore.count()
-
     /** Startet den (inkrementellen) Hintergrund-Scan. Bereits analysierte Bilder kommen aus dem Cache. */
     fun scan() {
         val request = OneTimeWorkRequestBuilder<ScanWorker>()
@@ -294,7 +305,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
                 val screen = screenSize()
                 val now = System.currentTimeMillis()
-                val pool = all.filter { Classifier.inPool(it, kept) && !exclusions.isExcluded(it, excluded) }
+                val pool = all.filter { Classifier.inPool(it) && !exclusions.isExcluded(it, excluded) }
 
                 val members = HashMap<Long, MutableList<Candidate>>()
                 val shield = HashMap<Long, String>()
@@ -326,9 +337,10 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     Scored(item, embOf[item.id], m, s)
                 }
-                Rebuilt(all, scoredList, model, training.mapValues { it.value.junk })
+                Rebuilt(all, scoredList, model, training.mapValues { it.value.junk }, kept)
             }
             allItems = result.all
+            keptIds = result.kept
             scored = result.scored
             personal = result.model
             labels = result.labels
@@ -337,6 +349,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 keep = labels.count { !it.value },
                 personalActive = personal != null,
             )
+            updateKeptCount()
             // Zum Stöbern: alle Zugehörigkeiten, je Kategorie nach Sicherheit sortiert.
             _candidates.value = scored.flatMap { it.members }.sortedByDescending { it.score ?: 0f }
             computeJunk(resetSelection)
@@ -350,6 +363,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         val scored: List<Scored>,
         val model: PersonalModel?,
         val labels: Map<Long, Boolean>,
+        val kept: Set<Long>,
     )
 
     /**
@@ -368,8 +382,10 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         val ownFindsAllowed = labels.count { !it.value } >= MIN_KEEP_FOR_OWN_FINDS
         val out = ArrayList<Candidate>()
         for (s in scored) {
-            val label = labels[s.item.id]
-            if (label == false) continue
+            // Behaltene Bilder nur, wenn du sie einblendest – dann ohne Vorauswahl und ganz unten.
+            val kept = isKept(s.item.id)
+            if (kept && !_showKept.value) continue
+            val label = labels[s.item.id]?.takeIf { it } // nur "unnütz" erzwingt den Score
             val inCats = s.members.filter { it.category in cats && (it.score ?: 0f) > 0f }
             val base = inCats.maxByOrNull { it.score ?: 0f }
             val p = if (model != null && s.embedding != null) model.predict(s.embedding) else null
@@ -382,6 +398,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 else -> continue
             }
             val reasons = ArrayList<String>()
+            if (kept) reasons += "💚 Von dir behalten – „Nicht mehr behalten“ holt es zurück"
             if (label == true) reasons += "✋ Von dir als unnütz markiert"
             for (c in inCats.sortedByDescending { it.score ?: 0f }) {
                 reasons += "${c.category.emoji} ${c.category.title}: ${c.reasons.firstOrNull().orEmpty()}"
@@ -398,12 +415,17 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 reasons = reasons,
                 importantReason = s.shield,
                 score = score,
-                preselect = t.preselectEnabled && score >= t.junkPreselect && s.shield == null &&
+                preselect = !kept && t.preselectEnabled && score >= t.junkPreselect && s.shield == null &&
                     (t.cameraPreselect || !camera),
+                kept = kept,
             )
         }
-        // Geschützte Bilder ans Ende – sie werden nie vorausgewählt und sollen oben nicht stören.
-        out.sortWith(compareBy<Candidate> { it.importantReason != null }.thenByDescending { it.score ?: 0f })
+        // Reihenfolge: normale Funde → geschützte (🛡️) → behaltene (💚), jeweils nach Score.
+        out.sortWith(
+            compareBy<Candidate> { it.kept }
+                .thenBy { it.importantReason != null }
+                .thenByDescending { it.score ?: 0f },
+        )
 
         val before = _junk.value.map { it.item.id }.toSet()
         _junk.value = out
@@ -593,6 +615,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         trainingStore.add(examples)
         labels = labels + examples.map { it.first to junk }
         _trainingStats.value = TrainingStats(labels.count { it.value }, labels.count { !it.value }, personal != null)
+        updateKeptCount()
     }
 
     /** Trainiert das persönliche Modell neu und berechnet alle Scores neu. */
@@ -650,18 +673,50 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         addLabels(ids, junk = false)
         keepStore.keep(ids)
-        removeFromList(ids.toSet())
+        keptIds = keptIds + ids
+        _selected.update { sel -> sel.filterNot { selKeyItemId(it) in ids.toSet() }.toSet() }
+        updateKeptCount()
+        computeJunk(resetSelection = false)
         _message.value = if (ids.size == 1) {
-            "Behalten 💚 – die App merkt sich das"
+            "Behalten 💚 – „Behaltene anzeigen“ holt es jederzeit zurück"
         } else {
-            "${ids.size} Bilder behalten 💚 – die App merkt sich das"
+            "${ids.size} Bilder behalten 💚 – „Behaltene anzeigen“ holt sie jederzeit zurück"
         }
     }
 
+    fun isKeptItem(id: Long): Boolean = isKept(id)
+
+    /** "Nicht mehr behalten": Bilder zählen wieder ganz normal (Antwort "behalten" wird vergessen). */
+    fun release(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val set = ids.toSet()
+        keepStore.unkeep(set)
+        keptIds = keptIds - set
+        val releasedLabels = set.filter { labels[it] == false }.toSet()
+        if (releasedLabels.isNotEmpty()) {
+            trainingStore.remove(releasedLabels)
+            labels = labels - releasedLabels
+            _trainingStats.value = TrainingStats(labels.count { it.value }, labels.count { !it.value }, personal != null)
+        }
+        _selected.update { sel -> sel.filterNot { selKeyItemId(it) in set }.toSet() }
+        updateKeptCount()
+        computeJunk(resetSelection = false)
+        _message.value = if (ids.size == 1) "Nicht mehr behalten ↩️" else "${ids.size} Bilder freigegeben ↩️"
+    }
+
+    fun setShowKept(show: Boolean) {
+        _showKept.value = show
+        computeJunk(resetSelection = false)
+    }
+
+    private fun updateKeptCount() {
+        _keptCount.value = (keptIds + labels.filterValues { !it }.keys).size
+    }
+
+    /** Alle behaltenen Bilder freigeben (beide Arten). */
     fun resetKept() {
-        keepStore.reset()
-        _message.value = "Behalten-Liste geleert – wird neu gescannt"
-        scan()
+        release((keptIds + labels.filterValues { !it }.keys).toList())
+        _message.value = "Alle behaltenen Bilder freigegeben ↩️"
     }
 
     // ---------- Ordner ausschließen ----------

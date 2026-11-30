@@ -60,6 +60,23 @@ class TrainingStore(context: Context) {
         }
     }
 
+    /** Antworten zu diesen Bildern löschen (z. B. "nicht mehr behalten"). Schreibt die Datei neu. */
+    @SuppressLint("HalfFloat")
+    @Synchronized
+    fun remove(ids: Set<Long>) {
+        if (ids.isEmpty() || !file.exists()) return
+        val keep = loadAll().filterKeys { it !in ids }
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        DataOutputStream(FileOutputStream(tmp).buffered()).use { out ->
+            for ((id, ex) in keep) {
+                out.writeLong(id)
+                out.writeByte(if (ex.junk) 1 else 0)
+                for (f in ex.embedding) out.writeShort(Half.toHalf(f).toInt())
+            }
+        }
+        tmp.renameTo(file)
+    }
+
     fun reset() {
         file.delete()
     }

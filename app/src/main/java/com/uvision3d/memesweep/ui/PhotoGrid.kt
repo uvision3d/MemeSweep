@@ -123,6 +123,7 @@ private fun PhotoTile(
 
         // Oben links: Schutz / bestes Bild
         val badge = when {
+            cand.kept -> "💚"
             cand.importantReason != null -> "🛡️"
             cand.reasons.firstOrNull()?.startsWith("⭐") == true -> "⭐"
             else -> null
@@ -171,6 +172,7 @@ fun SelectionBar(
     onKeep: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    keepLabel: String = "Behalten",
 ) {
     val context = LocalContext.current
     // Kein navigationBarsPadding: die Leiste sitzt über der Tab-Leiste, die das schon übernimmt.
@@ -183,7 +185,7 @@ fun SelectionBar(
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextAction("Behalten", color = Ios.colors.green, enabled = count > 0, onClick = onKeep)
+        TextAction(keepLabel, color = Ios.colors.green, enabled = count > 0, onClick = onKeep)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 if (count == 0) "Nichts ausgewählt" else "$count ausgewählt",
@@ -211,6 +213,7 @@ fun PhotoSheet(
     onJunk: () -> Unit,
     onExcludeFolder: () -> Unit,
     onSimilar: (() -> Unit)? = null,
+    kept: Boolean = false,
 ) {
     val context = LocalContext.current
     val item = cand.item
@@ -289,7 +292,7 @@ fun PhotoSheet(
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                IosButton("💚 Behalten", color = Ios.colors.green, filled = false, modifier = Modifier.weight(1f), onClick = onKeep)
+                IosButton(if (kept) "↩️ Nicht mehr behalten" else "💚 Behalten", color = Ios.colors.green, filled = false, modifier = Modifier.weight(1f), onClick = onKeep)
                 IosButton("🗑️ Unnütz", color = Ios.colors.red, filled = false, modifier = Modifier.weight(1f), onClick = onJunk)
             }
             if (onSimilar != null) {

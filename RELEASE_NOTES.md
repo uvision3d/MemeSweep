@@ -1,7 +1,9 @@
-**Neu in 0.10.0** – Ähnliche Bilder finden 🔍
-- In jeder Vorschau (lang drücken): **„🔍 Ähnliche Bilder anzeigen“**
-- Zeigt alle Bilder, die genauso oder ähnlich aussehen – egal in welcher Kategorie
-- Umschalter oben: **Fast gleich** · **Sehr ähnlich** · **Ähnliches Motiv**
-- Direkt auswählen, behalten oder löschen
+**Neu in 0.10.1** – Umentscheiden erlaubt ↩️
+- Neuer Schalter **„💚 Behaltene anzeigen“** in „Aufräumen“: behaltene Bilder erscheinen wieder (unten, mit 💚, nie vorausgewählt)
+- In der Vorschau: **„↩️ Nicht mehr behalten“** – das Bild zählt wieder ganz normal
+- Nur Behaltene ausgewählt? Dann heißt der Button **„Freigeben“** – viele auf einmal zurückholen
+- Behaltene Bilder sind in „Stöbern“ wieder sichtbar
+- Einstellungen: „Alle Behaltenen freigeben“
+- Kleinigkeit: „1 Bild“ statt „1 Bilder“
 
-Enthält auch 0.9.2/0.9.3: Tippen = auswählen, Vorschau ohne Scrollen, aufklappbare Kategorien, Vorauswahl-Schalter.
+Enthält auch 0.10.0: 🔍 Ähnliche Bilder aus jeder Vorschau.

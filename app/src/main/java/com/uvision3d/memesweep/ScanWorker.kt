@@ -16,7 +16,6 @@ import com.uvision3d.memesweep.data.CheckCache
 import com.uvision3d.memesweep.data.Classifier
 import com.uvision3d.memesweep.data.EmbeddingStore
 import com.uvision3d.memesweep.data.ImageAnalyzer
-import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.MediaScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -40,13 +39,12 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         report("Bilder werden eingelesen…", 0, 0)
 
         val all = MediaScanner(applicationContext).queryAll()
-        val kept = KeepStore(applicationContext).keptIds()
         val cache = CheckCache(applicationContext)
         val embeddings = EmbeddingStore(applicationContext)
         val known = embeddings.loadAll().keys
         // Neu analysieren: was noch nie gescannt wurde oder noch keinen Fingerabdruck hat (≤ v0.3).
         val todo = all.filter {
-            Classifier.inPool(it, kept) && (cache.get(it) == null || EmbeddingStore.key(it) !in known)
+            Classifier.inPool(it) && (cache.get(it) == null || EmbeddingStore.key(it) !in known)
         }
 
         if (todo.isNotEmpty()) {

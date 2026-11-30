@@ -41,6 +41,7 @@ fun SimilarScreen(
     onSelectAll: (Boolean) -> Unit,
     onPreview: (Candidate) -> Unit,
     onKeepSelected: () -> Unit,
+    keepLabel: String = "Behalten",
     onDeleteSelected: () -> Unit,
 ) {
     val sel = remember(results, selected) { results.filter { it.selKey in selected } }
@@ -79,6 +80,7 @@ fun SimilarScreen(
             count = sel.size,
             bytes = sel.sumOf { it.item.sizeBytes },
             onKeep = onKeepSelected,
+            keepLabel = keepLabel,
             onDelete = onDeleteSelected,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

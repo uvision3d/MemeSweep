@@ -78,6 +78,7 @@ fun CategoryScreen(
     onSelectAll: (Boolean) -> Unit,
     onPreview: (Candidate) -> Unit,
     onKeepSelected: () -> Unit,
+    keepLabel: String = "Behalten",
     onDeleteSelected: () -> Unit,
 ) {
     val sel = remember(candidates, selected) { candidates.filter { it.selKey in selected } }
@@ -121,6 +122,7 @@ fun CategoryScreen(
             count = sel.size,
             bytes = sel.sumOf { it.item.sizeBytes },
             onKeep = onKeepSelected,
+            keepLabel = keepLabel,
             onDelete = onDeleteSelected,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

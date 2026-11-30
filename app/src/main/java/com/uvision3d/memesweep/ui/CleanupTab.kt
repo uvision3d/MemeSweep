@@ -54,12 +54,16 @@ fun CleanupTab(
     onSelectAll: (Boolean) -> Unit,
     onPreview: (Candidate) -> Unit,
     onKeepSelected: () -> Unit,
+    keepLabel: String = "Behalten",
     onDeleteSelected: () -> Unit,
     onRescan: () -> Unit,
     justUpdated: Boolean = false,
     onDismissJustUpdated: () -> Unit = {},
     preselectEnabled: Boolean = true,
     onPreselectChange: (Boolean) -> Unit = {},
+    showKept: Boolean = false,
+    keptCount: Int = 0,
+    onShowKeptChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val sel = remember(junk, selected) { junk.filter { it.selKey in selected } }
@@ -105,6 +109,19 @@ fun CleanupTab(
                                 emojiTint = Ios.colors.green.copy(alpha = 0.2f),
                                 trailing = { IosSwitch(preselectEnabled, onPreselectChange) },
                             )
+                            RowDivider(inset = 58)
+                            GroupRow(
+                                title = "Behaltene anzeigen",
+                                subtitle = when {
+                                    keptCount == 0 -> "Du hast noch nichts behalten"
+                                    showKept -> "$keptCount behaltene unten in der Liste (💚)"
+                                    else -> "$keptCount ausgeblendet – zum Umentscheiden einblenden"
+                                },
+                                emoji = "💚",
+                                emojiTint = Ios.colors.green.copy(alpha = 0.2f),
+                                enabled = keptCount > 0 || showKept,
+                                trailing = { IosSwitch(showKept, onShowKeptChange) },
+                            )
                         }
                     }
                 }
@@ -130,6 +147,7 @@ fun CleanupTab(
             count = sel.size,
             bytes = sel.sumOf { it.item.sizeBytes },
             onKeep = onKeepSelected,
+            keepLabel = keepLabel,
             onDelete = onDeleteSelected,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -175,7 +193,7 @@ private fun JunkCategoryPanel(
                             val on = cat in selected
                             GroupRow(
                                 title = cat.title,
-                                subtitle = "${counts[cat] ?: 0} Bilder",
+                                subtitle = (counts[cat] ?: 0).let { if (it == 1) "1 Bild" else "$it Bilder" },
                                 emoji = cat.emoji,
                                 onClick = { onToggle(cat, !on) },
                                 trailing = {

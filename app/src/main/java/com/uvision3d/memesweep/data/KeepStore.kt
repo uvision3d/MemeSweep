@@ -15,6 +15,12 @@ class KeepStore(context: Context) {
         prefs.edit { putStringSet(KEY, updated) }
     }
 
+    /** "Nicht mehr behalten": Bilder wieder freigeben. */
+    fun unkeep(ids: Collection<Long>) {
+        val remove = ids.map { it.toString() }.toSet()
+        prefs.edit { putStringSet(KEY, prefs.getStringSet(KEY, emptySet())!! - remove) }
+    }
+
     fun count(): Int = prefs.getStringSet(KEY, emptySet())!!.size
 
     fun reset() = prefs.edit { remove(KEY) }

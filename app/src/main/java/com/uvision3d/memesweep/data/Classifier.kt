@@ -75,6 +75,8 @@ data class Candidate(
     val importantReason: String? = null,
     val score: Float? = null,
     val preselect: Boolean = false,
+    /** Von dir behalten (Button "Behalten" oder im Training nach rechts gewischt). */
+    val kept: Boolean = false,
 )
 
 /**
@@ -143,8 +145,11 @@ object Classifier {
 
     fun isRecent(item: MediaItem, nowMs: Long) = nowMs - item.timestampMs < RECENT_MS
 
-    /** Bilder, die analysiert und bewertet werden (Favoriten und "Behalten" nie). */
-    fun inPool(item: MediaItem, kept: Set<Long>) = item.id !in kept && !item.isFavorite
+    /**
+     * Bilder, die analysiert und bewertet werden: alles außer Favoriten.
+     * Behaltene Bilder sind dabei – sie werden nur nicht vorgeschlagen (außer du blendest sie ein).
+     */
+    fun inPool(item: MediaItem) = !item.isFavorite
 
     /**
      * Alle Kategorien, in die ein Bild gehört (ohne Duplikat-/Serien-Gruppen – die kommen aus [Groups]).

@@ -139,7 +139,7 @@ fun SettingsTab(
                 RowDivider()
                 GroupRow("Persönliches Modell", value = if (stats.personalActive) "Aktiv" else "Noch nicht")
                 RowDivider()
-                GroupRow("Behalten-Liste leeren", value = "$keptCount", titleColor = Ios.colors.blue, onClick = onResetKept)
+                GroupRow("Alle Behaltenen freigeben", value = "$keptCount", titleColor = Ios.colors.blue, enabled = keptCount > 0, onClick = onResetKept)
                 RowDivider()
                 GroupRow("Training zurücksetzen", titleColor = Ios.colors.red, onClick = onResetTraining)
                 RowDivider()

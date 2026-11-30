@@ -68,6 +68,18 @@ fun MainScreen(vm: ScanViewModel) {
     val installIntent by vm.installIntent.collectAsStateWithLifecycle()
     val justUpdated by vm.justUpdated.collectAsStateWithLifecycle()
     val preselectEnabled by vm.preselectEnabled.collectAsStateWithLifecycle()
+    val showKept by vm.showKept.collectAsStateWithLifecycle()
+    val keptCount by vm.keptCount.collectAsStateWithLifecycle()
+
+    // Sind nur behaltene Bilder ausgewählt, wird "Behalten" zu "Freigeben".
+    fun onlyKeptSelected(list: List<Candidate>): Boolean {
+        val ids = vm.selectedIds(list)
+        return ids.isNotEmpty() && ids.all(vm::isKeptItem)
+    }
+    fun keepLabelFor(list: List<Candidate>) = if (onlyKeptSelected(list)) "Freigeben" else "Behalten"
+    fun keepOrRelease(list: List<Candidate>) {
+        if (onlyKeptSelected(list)) vm.release(vm.selectedIds(list)) else vm.keepSelected(list)
+    }
 
     var tab by rememberSaveable { mutableStateOf(Tab.CLEANUP) }
     var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
@@ -131,13 +143,17 @@ fun MainScreen(vm: ScanViewModel) {
                     onToggle = vm::toggle,
                     onSelectAll = { vm.selectAll(junk, it) },
                     onPreview = { preview = it },
-                    onKeepSelected = { vm.keepSelected(junk) },
+                    onKeepSelected = { keepOrRelease(junk) },
+                    keepLabel = keepLabelFor(junk),
                     onDeleteSelected = { confirmDelete = junk },
                     onRescan = vm::scan,
                     justUpdated = justUpdated,
                     onDismissJustUpdated = vm::dismissJustUpdated,
                     preselectEnabled = preselectEnabled,
                     onPreselectChange = vm::setPreselectEnabled,
+                    showKept = showKept,
+                    keptCount = keptCount,
+                    onShowKeptChange = vm::setShowKept,
                 )
                 Tab.BROWSE -> {
                     val cat = openCategory
@@ -153,7 +169,8 @@ fun MainScreen(vm: ScanViewModel) {
                             onToggle = vm::toggle,
                             onSelectAll = { vm.selectAll(list, it) },
                             onPreview = { preview = it },
-                            onKeepSelected = { vm.keepSelected(list) },
+                            onKeepSelected = { keepOrRelease(list) },
+                            keepLabel = keepLabelFor(list),
                             onDeleteSelected = { confirmDelete = list },
                         )
                     }
@@ -170,7 +187,7 @@ fun MainScreen(vm: ScanViewModel) {
                     SettingsTab(
                         tuning = vm.tuning(),
                         stats = stats,
-                        keptCount = vm.keptCount(),
+                        keptCount = keptCount,
                         excludedFolders = folders.count { it.excluded },
                         update = update,
                         installedVersion = vm.installedVersion(),
@@ -202,7 +219,8 @@ fun MainScreen(vm: ScanViewModel) {
                 onToggle = vm::toggle,
                 onSelectAll = { vm.selectAll(results, it) },
                 onPreview = { preview = it },
-                onKeepSelected = { vm.keepSelected(results) },
+                onKeepSelected = { keepOrRelease(results) },
+                keepLabel = keepLabelFor(results),
                 onDeleteSelected = { confirmDelete = results },
             )
         }
@@ -212,7 +230,11 @@ fun MainScreen(vm: ScanViewModel) {
         PhotoSheet(
             cand = cand,
             onDismiss = { preview = null },
-            onKeep = { preview = null; vm.keep(listOf(cand.item.id)) },
+            kept = vm.isKeptItem(cand.item.id),
+            onKeep = {
+                preview = null
+                if (vm.isKeptItem(cand.item.id)) vm.release(listOf(cand.item.id)) else vm.keep(listOf(cand.item.id))
+            },
             onJunk = { preview = null; vm.label(cand.item.id, junk = true, applyNow = true) },
             onExcludeFolder = { preview = null; vm.excludeFolderOf(cand) },
             onSimilar = { preview = null; similarSource = cand },

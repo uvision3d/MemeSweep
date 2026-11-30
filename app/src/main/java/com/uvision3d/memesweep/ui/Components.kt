@@ -16,34 +16,106 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** iOS "Large Title" oben auf einer Tab-Seite, optional mit Aktionen rechts. */
-@Composable
-fun LargeTitle(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    Column(modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp)) {
-        Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            actions()
-        }
-        Text(title, style = MaterialTheme.typography.displaySmall, color = Ios.colors.label)
+/** Farbe für Text-Aktionen: normal Teal, im grünen Kopfbereich Weiß. */
+val LocalActionColor = compositionLocalOf<Color?> { null }
+
+/** Weicher Karten-Schatten wie in der Referenz (kaum sichtbar, großer Radius). */
+fun Modifier.softShadow(shape: Shape, color: Color, elevation: Dp = 8.dp): Modifier =
+    shadow(elevation, shape, clip = false, ambientColor = color.copy(alpha = 0.10f), spotColor = color.copy(alpha = 0.16f))
+
+/** Zieht ein Element um [by] nach oben (überlappt den grünen Kopfbereich), ohne Lücke darunter. */
+fun Modifier.pullUp(by: Dp): Modifier = layout { measurable, constraints ->
+    val px = by.roundToPx()
+    val p = measurable.measure(constraints)
+    layout(p.width, (p.height - px).coerceAtLeast(0)) { p.place(0, -px) }
+}
+
+/** Raster-Rand, den Kopf-Elemente über volle Breite wieder aufheben. */
+val GridEdge = 12.dp
+
+/** Lässt ein Element links und rechts um [by] über den Rand hinausragen (volle Breite im Raster). */
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val px = by.roundToPx()
+    val wide = constraints.copy(
+        minWidth = constraints.minWidth + 2 * px,
+        maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + 2 * px else constraints.maxWidth,
+    )
+    val p = measurable.measure(wide)
+    layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
+}
+
+/** Kopf-Element über die ganze Raster-Breite (inkl. Rand). */
+fun LazyGridScope.fullItem(key: Any, content: @Composable LazyGridItemScope.() -> Unit) {
+    item(span = { GridItemSpan(maxLineSpan) }, key = key) {
+        Box(Modifier.bleed(GridEdge)) { Column { content() } }
     }
 }
 
-/** iOS-Navigationsleiste einer Unterseite: "‹ Zurück" links, Titel mittig, Aktion rechts. */
+/**
+ * Grüner Kopfbereich einer Tab-Seite: Verlauf, Titel in Weiß, Aktionen rechts, unten abgerundet.
+ * [extraBottom]: zusätzlicher Platz, in den die erste Karte hineinragen kann.
+ */
+@Composable
+fun LargeTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    extraBottom: Dp = 0.dp,
+    content: @Composable ColumnScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .background(Ios.colors.header)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 8.dp, bottom = 22.dp + extraBottom),
+    ) {
+        CompositionLocalProvider(LocalActionColor provides Color.White) {
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = Color.White, modifier = Modifier.weight(1f))
+                actions()
+            }
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(end = 12.dp, top = 4.dp),
+                )
+            }
+            Column(Modifier.padding(end = 12.dp), content = content)
+        }
+    }
+}
+
+/** Kopfleiste einer Unterseite: runder Zurück-Button links, Titel mittig, Aktion rechts – auf Teal-Verlauf. */
 @Composable
 fun NavBar(
     title: String,
@@ -54,42 +126,48 @@ fun NavBar(
     Box(
         Modifier
             .fillMaxWidth()
-            .background(Ios.colors.background)
+            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+            .background(Ios.colors.header)
             .statusBarsPadding()
-            .height(44.dp),
+            .height(60.dp),
     ) {
-        Text(
-            "‹ $backLabel",
-            color = Ios.colors.blue,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier
+        Box(
+            Modifier
                 .align(Alignment.CenterStart)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onBack)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+                .padding(start = 12.dp)
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.2f))
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(KashIcons.Back, contentDescription = "Zurück zu $backLabel", tint = Color.White, modifier = Modifier.size(20.dp))
+        }
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,
-            color = Ios.colors.label,
+            color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 110.dp),
         )
-        Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { trailing() }
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
+            CompositionLocalProvider(LocalActionColor provides Color.White) { trailing() }
+        }
     }
 }
 
-/** Kleiner Text-Button in iOS-Blau (z. B. "Auswählen", "Alle"). */
+/** Kleine Text-Aktion (z. B. "Alle", "Bearbeiten"): Teal, im Kopfbereich Weiß. */
 @Composable
-fun TextAction(text: String, color: Color = Ios.colors.blue, enabled: Boolean = true, onClick: () -> Unit) {
+fun TextAction(text: String, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = color ?: LocalActionColor.current ?: Ios.colors.accentDark
     Text(
         text,
-        color = color,
-        style = MaterialTheme.typography.bodyLarge,
+        color = c,
+        style = MaterialTheme.typography.labelLarge,
         modifier = Modifier
-            .alpha(if (enabled) 1f else 0.35f)
-            .clip(RoundedCornerShape(8.dp))
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
@@ -102,59 +180,62 @@ fun PageIntro(text: String) {
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = Ios.colors.secondaryLabel,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
     )
 }
 
-/** Überschrift über einer Listen-Gruppe (iOS: klein, grau, Großbuchstaben). */
+/** Überschrift über einer Karte: fett, dunkel. */
 @Composable
 fun SectionHeader(text: String) {
     Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.bodySmall,
-        color = Ios.colors.secondaryLabel,
-        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 6.dp),
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = Ios.colors.label,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
     )
 }
 
-/** Erklärtext unter einer Listen-Gruppe. */
+/** Erklärtext unter einer Karte. */
 @Composable
 fun SectionFooter(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
         color = Ios.colors.secondaryLabel,
-        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
     )
 }
 
-/** iOS "Inset Grouped" Liste: abgerundete Karte, Zeilen mit eingerückten Trennlinien. */
+/** Weiße, abgerundete Karte mit weichem Schatten; Zeilen darin mit feinen Trennlinien. */
 @Composable
-fun InsetGroup(content: @Composable ColumnScope.() -> Unit) {
+fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        Modifier
+        modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Ios.colors.card),
+            .softShadow(shape, Ios.colors.shadow)
+            .clip(shape)
+            .background(Ios.colors.card)
+            .padding(vertical = 4.dp),
         content = content,
     )
 }
 
 @Composable
 fun RowDivider(inset: Int = 16) {
-    HorizontalDivider(Modifier.padding(start = inset.dp), thickness = 0.5.dp, color = Ios.colors.separator)
+    HorizontalDivider(Modifier.padding(start = inset.dp, end = 16.dp), thickness = 1.dp, color = Ios.colors.separator)
 }
 
 /**
- * Eine Listen-Zeile: optional Emoji-Kachel links, Titel (+ Untertitel), Wert und Chevron rechts.
+ * Eine Karten-Zeile: optional Emoji-Kachel links, fetter Titel (+ grauer Untertitel), Wert und Pfeil rechts.
  */
 @Composable
 fun GroupRow(
     title: String,
     subtitle: String? = null,
     emoji: String? = null,
-    emojiTint: Color = Ios.colors.fill,
+    emojiTint: Color = Ios.colors.accentTint,
     value: String? = null,
     titleColor: Color = Ios.colors.label,
     chevron: Boolean = false,
@@ -165,37 +246,37 @@ fun GroupRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 52.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (emoji != null) {
             Box(
-                Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(emojiTint),
+                Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(emojiTint),
                 contentAlignment = Alignment.Center,
-            ) { Text(emoji, style = MaterialTheme.typography.bodyMedium) }
-            Spacer(Modifier.width(12.dp))
+            ) { Text(emoji, style = MaterialTheme.typography.titleMedium) }
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
             }
         }
         if (value != null) {
-            Text(value, style = MaterialTheme.typography.bodyLarge, color = Ios.colors.secondaryLabel)
+            Text(value, style = MaterialTheme.typography.labelLarge, color = Ios.colors.accentDark)
         }
         trailing?.invoke()
         if (chevron) {
-            Spacer(Modifier.width(6.dp))
-            Text("›", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal), color = Ios.colors.tertiaryLabel)
+            Spacer(Modifier.width(8.dp))
+            Icon(KashIcons.Chevron, contentDescription = null, tint = Ios.colors.tertiaryLabel, modifier = Modifier.size(18.dp))
         }
     }
 }
 
-/** Filter-Pille wie in iOS Fotos: aktiv = gefüllt blau, sonst graue Füllung. */
+/** Auswahl-Pille: aktiv = Teal gefüllt, sonst weiße Karte. */
 @Composable
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
@@ -205,17 +286,17 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
         maxLines = 1,
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) Ios.colors.blue else Ios.colors.fill)
+            .background(if (selected) Ios.colors.accent else Ios.colors.card)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
-/** Großer, abgerundeter iOS-Button (gefüllt oder getönt). */
+/** Runder Pillen-Button (gefüllt oder getönt). */
 @Composable
 fun IosButton(
     text: String,
-    color: Color = Ios.colors.blue,
+    color: Color = Ios.colors.accent,
     filled: Boolean = true,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -223,15 +304,27 @@ fun IosButton(
 ) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
-        color = if (filled) Color.White else color,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (filled) Color.White else if (color == Ios.colors.accent) Ios.colors.accentDark else color,
         textAlign = TextAlign.Center,
         maxLines = 1,
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (filled) color else color.copy(alpha = 0.15f))
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(CircleShape)
+            .background(if (filled) color else color.copy(alpha = 0.13f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
     )
+}
+
+/** Kleine Kennzahl im Kopfbereich: Titel, Mini-Balken in Mint, Wert. */
+@Composable
+fun HeaderStat(label: String, value: String, fraction: Float, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White)
+        Box(Modifier.width(84.dp).height(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).clip(CircleShape).background(Ios.colors.mint))
+        }
+        Text(value, style = MaterialTheme.typography.labelMedium, color = Color.White)
+    }
 }

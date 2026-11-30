@@ -9,96 +9,150 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.uvision3d.memesweep.R
 
 /**
- * iOS-inspirierte Farben (Apple Human Interface Guidelines: System- und Grouped-Farben),
- * jeweils für hell und dunkel. Bewusst ohne Material-You-Dynamik – einheitlicher, ruhiger Look.
+ * Kash-Farben ("Fresh Teal"): frisches Teal als Marke, helles Grau als Hintergrund,
+ * weiße Karten mit weichem Schatten. Rot nur für Trash/Löschen. Hell ist Standard, Dunkel folgt dem System.
  */
 @Immutable
 data class IosColors(
-    /** Seitenhintergrund (grouped background). */
+    /** Seitenhintergrund. */
     val background: Color,
-    /** Karten & Listen-Gruppen (secondary grouped background). */
+    /** Karten. */
     val card: Color,
-    /** Erhöhte Flächen in Karten (tertiary). */
+    /** Erhöhte Flächen (Dialoge, schwebende Leisten). */
     val elevated: Color,
     val label: Color,
     val secondaryLabel: Color,
     val tertiaryLabel: Color,
     val separator: Color,
-    /** Neutrale Füllung (Pillen, inaktive Buttons). */
+    /** Neutrale Füllung (inaktive Schalter, Platzhalter). */
     val fill: Color,
-    val blue: Color,
+    /** Markenfarbe Teal: Auswahl, Häkchen, Schalter, aktive Tabs. */
+    val accent: Color,
+    /** Dunkleres Teal für Text auf hellem Teal-Grund. */
+    val accentDark: Color,
+    /** Teal-Tönung als Hintergrund (Buttons "Keep", Icon-Kacheln). */
+    val accentTint: Color,
+    /** Helles Mint (Ring & Balken im Kopfbereich). */
+    val mint: Color,
+    /** Keep 💚 = Teal. */
+    val keep: Color,
+    /** Trash 🗑️ = Rot. */
     val red: Color,
-    val green: Color,
+    val redTint: Color,
     val orange: Color,
-)
+    val headerTop: Color,
+    val headerBottom: Color,
+    /** Farbe des weichen Karten-Schattens. */
+    val shadow: Color,
+    val inactiveIcon: Color,
+) {
+    val header: Brush get() = Brush.linearGradient(listOf(headerTop, headerBottom))
+}
 
 private val Light = IosColors(
-    background = Color(0xFFF2F2F7),
+    background = Color(0xFFF3F5F6),
     card = Color(0xFFFFFFFF),
-    elevated = Color(0xFFF2F2F7),
-    label = Color(0xFF000000),
-    secondaryLabel = Color(0x993C3C43),
-    tertiaryLabel = Color(0x4D3C3C43),
-    separator = Color(0x4A3C3C43),
-    fill = Color(0x1F787880),
-    blue = Color(0xFF007AFF),
-    red = Color(0xFFFF3B30),
-    green = Color(0xFF34C759),
-    orange = Color(0xFFFF9500),
+    elevated = Color(0xFFFFFFFF),
+    label = Color(0xFF1B1F22),
+    secondaryLabel = Color(0xFF6E777C),
+    tertiaryLabel = Color(0xFFA7AEB2),
+    separator = Color(0x141B1F22),
+    fill = Color(0xFFEEF1F2),
+    accent = Color(0xFF1DB385),
+    accentDark = Color(0xFF128A66),
+    accentTint = Color(0x211DB385),
+    mint = Color(0xFFD2F8EA),
+    keep = Color(0xFF1DB385),
+    red = Color(0xFFEF4F57),
+    redTint = Color(0x1FEF4F57),
+    orange = Color(0xFFD98A00),
+    headerTop = Color(0xFF2CC79B),
+    headerBottom = Color(0xFF17A57D),
+    shadow = Color(0xFF102A20),
+    inactiveIcon = Color(0xFFB9C0C3),
 )
 
 private val Dark = IosColors(
-    background = Color(0xFF000000),
-    card = Color(0xFF1C1C1E),
-    elevated = Color(0xFF2C2C2E),
-    label = Color(0xFFFFFFFF),
-    secondaryLabel = Color(0x99EBEBF5),
-    tertiaryLabel = Color(0x4DEBEBF5),
-    separator = Color(0xA6545458),
-    fill = Color(0x3D767680),
-    blue = Color(0xFF0A84FF),
-    red = Color(0xFFFF453A),
-    green = Color(0xFF30D158),
-    orange = Color(0xFFFF9F0A),
+    background = Color(0xFF0F1413),
+    card = Color(0xFF1A2120),
+    elevated = Color(0xFF232B2A),
+    label = Color(0xFFF1F5F4),
+    secondaryLabel = Color(0x9EF1F5F4),
+    tertiaryLabel = Color(0x59F1F5F4),
+    separator = Color(0x14FFFFFF),
+    fill = Color(0xFF232B2A),
+    accent = Color(0xFF2DD4A0),
+    accentDark = Color(0xFF2DD4A0),
+    accentTint = Color(0x292DD4A0),
+    mint = Color(0xFFBDF5E2),
+    keep = Color(0xFF2DD4A0),
+    red = Color(0xFFFF6B70),
+    redTint = Color(0x29FF6B70),
+    orange = Color(0xFFFFB340),
+    headerTop = Color(0xFF1E9C79),
+    headerBottom = Color(0xFF0F6E55),
+    shadow = Color(0xFF000000),
+    inactiveIcon = Color(0x59F1F5F4),
 )
 
 val LocalIos = staticCompositionLocalOf { Light }
 
-/** Kurzer Zugriff: `Ios.colors.blue` usw. */
+/** Kurzer Zugriff: `Ios.colors.accent` usw. */
 object Ios {
     val colors: IosColors
         @Composable get() = LocalIos.current
 }
 
-/** iOS-Textstile (SF-Größen: Large Title 34, Title 22, Headline 17 semibold, Body 17, Footnote 13 …). */
-private val IosTypography = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
-    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium),
+/** Nunito Sans (SIL Open Font License, Lizenztext in assets/NUNITO_SANS_OFL.txt). */
+val Nunito = FontFamily(
+    Font(R.font.nunito_sans_regular, FontWeight.Normal),
+    Font(R.font.nunito_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.nunito_sans_bold, FontWeight.Bold),
+    Font(R.font.nunito_sans_extrabold, FontWeight.ExtraBold),
+    Font(R.font.nunito_sans_black, FontWeight.Black),
+)
+
+private fun s(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+    TextStyle(fontFamily = Nunito, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
+
+/** Titel fett (ExtraBold), Fließtext normal, Nebeninfos grau. */
+private val KashTypography = Typography(
+    displayLarge = s(40, 44, FontWeight.ExtraBold),
+    displayMedium = s(34, 40, FontWeight.ExtraBold),
+    displaySmall = s(30, 36, FontWeight.ExtraBold),
+    headlineLarge = s(28, 34, FontWeight.ExtraBold),
+    headlineMedium = s(26, 32, FontWeight.ExtraBold),
+    headlineSmall = s(24, 30, FontWeight.ExtraBold),
+    titleLarge = s(20, 26, FontWeight.ExtraBold),
+    titleMedium = s(16, 22, FontWeight.ExtraBold),
+    titleSmall = s(15, 20, FontWeight.Bold),
+    bodyLarge = s(16, 22),
+    bodyMedium = s(15, 20),
+    bodySmall = s(13, 18),
+    labelLarge = s(15, 20, FontWeight.ExtraBold),
+    labelMedium = s(13, 18, FontWeight.Bold),
+    labelSmall = s(11, 14, FontWeight.ExtraBold),
 )
 
 @Composable
 fun MemeSweepTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val c = if (dark) Dark else Light
-    // Material-Komponenten (Slider, Switch, Sheets …) übernehmen die iOS-Farben.
+    // Material-Komponenten (Slider, Switch, Sheets …) übernehmen die Kash-Farben.
     val scheme = if (dark) {
         darkColorScheme(
-            primary = c.blue, onPrimary = Color.White,
-            secondary = c.green, onSecondary = Color.White,
+            primary = c.accent, onPrimary = Color.White,
+            secondary = c.keep, onSecondary = Color.White,
             error = c.red, onError = Color.White,
             background = c.background, onBackground = c.label,
             surface = c.card, onSurface = c.label,
@@ -106,13 +160,13 @@ fun MemeSweepTheme(content: @Composable () -> Unit) {
             surfaceContainer = c.card, surfaceContainerLow = c.card, surfaceContainerHigh = c.elevated,
             surfaceContainerHighest = c.elevated, surfaceContainerLowest = c.background,
             outline = c.separator, outlineVariant = c.separator,
-            primaryContainer = c.blue.copy(alpha = 0.2f), onPrimaryContainer = c.label,
+            primaryContainer = c.accentTint, onPrimaryContainer = c.label,
             secondaryContainer = c.fill, onSecondaryContainer = c.label,
         )
     } else {
         lightColorScheme(
-            primary = c.blue, onPrimary = Color.White,
-            secondary = c.green, onSecondary = Color.White,
+            primary = c.accent, onPrimary = Color.White,
+            secondary = c.keep, onSecondary = Color.White,
             error = c.red, onError = Color.White,
             background = c.background, onBackground = c.label,
             surface = c.card, onSurface = c.label,
@@ -120,11 +174,11 @@ fun MemeSweepTheme(content: @Composable () -> Unit) {
             surfaceContainer = c.card, surfaceContainerLow = c.card, surfaceContainerHigh = c.elevated,
             surfaceContainerHighest = c.elevated, surfaceContainerLowest = c.background,
             outline = c.separator, outlineVariant = c.separator,
-            primaryContainer = c.blue.copy(alpha = 0.12f), onPrimaryContainer = c.label,
+            primaryContainer = c.accentTint, onPrimaryContainer = c.label,
             secondaryContainer = c.fill, onSecondaryContainer = c.label,
         )
     }
     CompositionLocalProvider(LocalIos provides c) {
-        MaterialTheme(colorScheme = scheme, typography = IosTypography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = KashTypography, content = content)
     }
 }

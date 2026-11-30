@@ -62,7 +62,7 @@ fun UpdateBanner(state: UpdateState, installed: String, onInstall: () -> Unit) {
                 LinearProgressIndicator(
                     progress = { state.progress },
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(4.dp)),
-                    color = Ios.colors.blue,
+                    color = Ios.colors.accent,
                     trackColor = Ios.colors.fill,
                     drawStopIndicator = {},
                 )
@@ -79,7 +79,7 @@ fun UpdateBanner(state: UpdateState, installed: String, onInstall: () -> Unit) {
             }
             is UpdateState.NeedsPermission -> {
                 Title("🔐 Einmal erlauben")
-                Sub("Damit MemeSweep Updates installieren darf: „Apps aus dieser Quelle zulassen“ aktivieren, dann zurück.")
+                Sub("Damit Kash Updates installieren darf: „Apps aus dieser Quelle zulassen“ aktivieren, dann zurück.")
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IosButton("Einstellungen", filled = false, modifier = Modifier.weight(1f)) {
                         context.startActivity(
@@ -145,7 +145,7 @@ fun ReenableBlockerCard(installed: String, onDismiss: () -> Unit) {
         Sub("Denk dran, die „Automatische Sperre“ wieder einzuschalten – sie schützt dich vor fremden Apps.")
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IosButton("Später", filled = false, modifier = Modifier.weight(1f), onClick = onDismiss)
-            IosButton("Einschalten", color = Ios.colors.green, modifier = Modifier.weight(1f)) {
+            IosButton("Einschalten", color = Ios.colors.keep, modifier = Modifier.weight(1f)) {
                 Updater.openSecuritySettings(context)
                 onDismiss()
             }

@@ -61,7 +61,7 @@ class Updater(private val context: Context) {
     suspend fun download(release: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "MemeSweep-${release.version}.apk")
+        val target = File(dir, "Kash-${release.version}.apk")
         val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true // GitHub leitet auf den Download-Server um
             connectTimeout = 15_000

@@ -458,13 +458,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 else -> continue
             }
             val reasons = ArrayList<String>()
-            if (kept) reasons += "💚 Von dir behalten – „Nicht mehr behalten“ holt es zurück"
+            if (kept) reasons += "💚 Keep – „Nicht mehr Keep“ holt es zurück"
             protectedBy?.let { reasons += "🛡️ Geschützt: $it" }
-            if (label == true) reasons += "✋ Von dir als unnütz markiert"
+            if (label == true) reasons += "✋ Von dir als Trash markiert"
             for (c in inCats.sortedByDescending { it.score ?: 0f }) {
                 reasons += "${c.category.emoji} ${c.category.title}: ${c.reasons.firstOrNull().orEmpty()}"
             }
-            if (p != null) reasons += "🧠 Dein Training: ${Classifier.pct(p)} unnütz"
+            if (p != null) reasons += "🧠 Dein Training: Kash Score ${(p * 100).toInt().coerceIn(0, 99)}"
             s.shield?.let { reasons += "🛡️ $it – nie vorausgewählt" }
             val top = base?.category
                 ?: s.members.firstOrNull { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT }?.category
@@ -526,9 +526,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     s.members.filter { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT })
                     .map { it.category }.distinct().take(2)
                 val reason = when {
-                    p != null -> "Die App ist unsicher: ${Classifier.pct(p)} unnütz laut deinem Training"
-                    base != null -> "Die App ist unsicher: ${Classifier.pct(base)} unnütz laut deinen Kategorien"
-                    else -> "Passt in keine deiner Unnütz-Kategorien – ist es trotzdem unnütz?"
+                    p != null -> "Die App ist unsicher: Kash Score ${(p * 100).toInt().coerceIn(0, 99)} laut deinem Training"
+                    base != null -> "Die App ist unsicher: Kash Score ${(base * 100).toInt().coerceIn(0, 99)} laut deinen Kategorien"
+                    else -> "Passt in keine deiner Trash-Kategorien – ist es trotzdem Trash?"
                 }
                 TrainCard(s.item, shown, reason) to uncertainty
             }
@@ -561,7 +561,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             val cat = if (items.count { Classifier.isMessenger(it) } >= 2) Category.FORWARDED else Category.DUPLICATES
             for ((item, emb) in members.sortedByDescending { it.first == best }) {
                 if (item == best) {
-                    out += Candidate(item, cat, listOf("⭐ bestes von ${items.size} – behalten"), score = 0f)
+                    out += Candidate(item, cat, listOf("⭐ bestes von ${items.size} – Keep"), score = 0f)
                 } else {
                     val sim = Vec.dot(emb, bestEmb)
                     out += Candidate(
@@ -860,7 +860,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         _trainingQueue.update { q -> q.filter { it.item.id != id } }
         if (applyNow) {
             computeJunk(resetSelection = false)
-            _message.value = if (junk) "Gemerkt: unnütz 🗑️" else "Gemerkt: behalten 💚"
+            _message.value = if (junk) "Gemerkt: Trash 🗑️" else "Gemerkt: Keep 💚"
         }
     }
 
@@ -881,7 +881,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         rebuild(resetSelection = true)
         val s = _trainingStats.value
         _message.value = if (s.junk >= PersonalModel.MIN_PER_CLASS && s.keep >= PersonalModel.MIN_PER_CLASS) {
-            "Dein persönliches Modell ist aktiv 🧠 (${s.junk} unnütz / ${s.keep} behalten)"
+            "Dein persönliches Modell ist aktiv 🧠 (${s.junk}× Trash / ${s.keep}× Keep)"
         } else {
             "Noch mind. ${PersonalModel.MIN_PER_CLASS} Beispiele je Sorte fürs eigene Modell – deine Antworten zählen aber schon"
         }
@@ -936,9 +936,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         updateKeptCount()
         computeJunk(resetSelection = false)
         _message.value = if (ids.size == 1) {
-            "Behalten 💚 – „Behaltene anzeigen“ holt es jederzeit zurück"
+            "Keep 💚 – „Keep & Geschützte anzeigen“ holt es jederzeit zurück"
         } else {
-            "${ids.size} Bilder behalten 💚 – „Behaltene anzeigen“ holt sie jederzeit zurück"
+            "${ids.size} Bilder auf Keep 💚 – „Keep & Geschützte anzeigen“ holt sie jederzeit zurück"
         }
     }
 
@@ -959,7 +959,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         _selected.update { sel -> sel.filterNot { selKeyItemId(it) in set }.toSet() }
         updateKeptCount()
         computeJunk(resetSelection = false)
-        _message.value = if (ids.size == 1) "Nicht mehr behalten ↩️" else "${ids.size} Bilder freigegeben ↩️"
+        _message.value = if (ids.size == 1) "Nicht mehr Keep ↩️" else "${ids.size} Bilder freigegeben ↩️"
     }
 
     fun setShowKept(show: Boolean) {
@@ -974,7 +974,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     /** Alle behaltenen Bilder freigeben (beide Arten). */
     fun resetKept() {
         release((keptIds + labels.filterValues { !it }.keys).toList())
-        _message.value = "Alle behaltenen Bilder freigegeben ↩️"
+        _message.value = "Alle Keep-Bilder freigegeben ↩️"
     }
 
     // ---------- Ordner ausschließen ----------

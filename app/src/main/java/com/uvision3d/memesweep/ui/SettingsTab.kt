@@ -61,14 +61,17 @@ fun SettingsTab(
     var canManage by remember { mutableStateOf(MediaStore.canManageMedia(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canManage = MediaStore.canManageMedia(context) }
     fun pct(v: Float) = "${(v * 100).roundToInt()} %"
+    fun score(v: Float) = "${(v * 100).roundToInt().coerceIn(0, 99)}"
 
     LazyColumn(
         Modifier.fillMaxSize().background(Ios.colors.background),
         contentPadding = PaddingValues(bottom = 40.dp),
     ) {
         item {
-            LargeTitle("Einstellungen")
-            PageIntro("Stell ein, wie streng die App sortiert und was sie berücksichtigt. Änderungen wirken sofort – ein neuer Scan ist nicht nötig.")
+            LargeTitle(
+                "Einstellungen",
+                subtitle = "Stell ein, wie streng Kash sortiert. Änderungen wirken sofort – kein neuer Scan nötig.",
+            )
         }
 
         if (update !is UpdateState.None) {
@@ -76,15 +79,15 @@ fun SettingsTab(
         }
 
         item {
-            SectionHeader("Unnütz-Score")
+            SectionHeader("🎚️ Kash Score")
             InsetGroup {
-                SliderRow("Vorauswählen ab", pct(t.junkPreselect), t.junkPreselect, 0.5f..0.99f,
+                SliderRow("Vorauswählen ab Kash Score", score(t.junkPreselect), t.junkPreselect, 0.5f..0.99f,
                     onChange = { t = t.copy(junkPreselect = it) }, onDone = { onTuning(t) })
                 RowDivider()
                 SliderRow("Gewicht deines Trainings", pct(t.personalWeight), t.personalWeight, 0f..1f,
                     onChange = { t = t.copy(personalWeight = it) }, onDone = { onTuning(t) })
                 RowDivider()
-                SliderRow("Eigene Funde des Trainings ab", pct(t.junkShow), t.junkShow, 0.5f..0.99f,
+                SliderRow("Eigene Funde des Trainings ab Kash Score", score(t.junkShow), t.junkShow, 0.5f..0.99f,
                     onChange = { t = t.copy(junkShow = it) }, onDone = { onTuning(t) })
                 RowDivider()
                 GroupRow(
@@ -96,20 +99,20 @@ fun SettingsTab(
             }
             SectionFooter(
                 "Höhere Vorauswahl = vorsichtiger. Dein Training greift ab 5 Antworten je Sorte und findet dann " +
-                    "auch Unnützes außerhalb deiner Kategorien.",
+                    "auch Trash außerhalb deiner Kategorien.",
             )
         }
 
         item {
             SectionHeader("Meme-Erkennung")
             InsetGroup {
-                SliderRow("Meme ab", pct(t.memeShow), t.memeShow, 0.3f..0.95f,
+                SliderRow("Meme ab KI-Sicherheit", pct(t.memeShow), t.memeShow, 0.3f..0.95f,
                     onChange = { t = t.copy(memeShow = it) }, onDone = { onTuning(t) })
                 RowDivider()
                 SliderRow("Text für sichere Memes", "${t.minTextChars} Zeichen", t.minTextChars.toFloat(), 0f..60f,
                     onChange = { t = t.copy(minTextChars = it.roundToInt()) }, onDone = { onTuning(t) })
             }
-            SectionFooter("Memes ohne genug Text gelten höchstens zu 60 % als unnütz – Fotos von Leuten haben kaum Text.")
+            SectionFooter("Memes ohne genug Text bekommen höchstens Kash Score 60 – Fotos von Leuten haben kaum Text.")
         }
 
         item {
@@ -124,17 +127,17 @@ fun SettingsTab(
         item {
             SectionHeader("Galerie")
             InsetGroup {
-                GroupRow("Personen", emoji = "👤", emojiTint = Ios.colors.blue.copy(alpha = 0.2f),
+                GroupRow("Personen", emoji = "👤", 
                     value = if (personsCount > 0) "$personsCount" else null, chevron = true, onClick = onPersons)
-                RowDivider(inset = 58)
-                GroupRow("Ordner ausschließen", emoji = "📁", emojiTint = Ios.colors.blue.copy(alpha = 0.2f),
+                RowDivider(inset = 72)
+                GroupRow("Ordner ausschließen", emoji = "📁", 
                     value = if (excludedFolders > 0) "$excludedFolders" else null, chevron = true, onClick = onFolders)
-                RowDivider(inset = 58)
-                GroupRow("Neu scannen", emoji = "🔄", emojiTint = Ios.colors.green.copy(alpha = 0.2f), onClick = onRescan)
-                RowDivider(inset = 58)
+                RowDivider(inset = 72)
+                GroupRow("Neu scannen", emoji = "🔄", onClick = onRescan)
+                RowDivider(inset = 72)
                 GroupRow(
-                    "Löschen ohne Android-Nachfrage",
-                    subtitle = if (canManage) "Aktiv – MemeSweep fragt trotzdem selbst" else "Berechtigung „Medienverwaltung“",
+                    "Trash ohne Android-Nachfrage",
+                    subtitle = if (canManage) "Aktiv – Kash fragt trotzdem selbst" else "Berechtigung „Medienverwaltung“",
                     emoji = "⚡",
                     emojiTint = Ios.colors.orange.copy(alpha = 0.2f),
                     chevron = !canManage,
@@ -156,7 +159,7 @@ fun SettingsTab(
                 RowDivider()
                 GroupRow("Persönliches Modell", value = if (stats.personalActive) "Aktiv" else "Noch nicht")
                 RowDivider()
-                GroupRow("Alle Behaltenen freigeben", value = "$keptCount", titleColor = Ios.colors.blue, enabled = keptCount > 0, onClick = onResetKept)
+                GroupRow("Alle Keep-Bilder freigeben", value = "$keptCount", titleColor = Ios.colors.accentDark, enabled = keptCount > 0, onClick = onResetKept)
                 RowDivider()
                 GroupRow("Training zurücksetzen", titleColor = Ios.colors.red, onClick = onResetTraining)
                 RowDivider()
@@ -169,7 +172,7 @@ fun SettingsTab(
             InsetGroup {
                 GroupRow("Version", value = "v$installedVersion")
                 RowDivider()
-                GroupRow("Nach Updates suchen", titleColor = Ios.colors.blue, onClick = onCheckUpdate)
+                GroupRow("Nach Updates suchen", titleColor = Ios.colors.accentDark, onClick = onCheckUpdate)
             }
             SectionFooter(
                 "🛡️ Alles läuft auf deinem Handy, nichts wird hochgeladen. Favoriten, Bilder mit QR-Code, " +
@@ -190,8 +193,8 @@ private fun SliderRow(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Ios.colors.label, modifier = Modifier.weight(1f))
-            Text(value, style = MaterialTheme.typography.bodyLarge, color = Ios.colors.secondaryLabel)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Ios.colors.label, modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.labelLarge, color = Ios.colors.accentDark)
         }
         Slider(
             value = current,
@@ -199,8 +202,8 @@ private fun SliderRow(
             onValueChangeFinished = onDone,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Ios.colors.blue,
+                thumbColor = Ios.colors.accent,
+                activeTrackColor = Ios.colors.accent,
                 inactiveTrackColor = Ios.colors.fill,
             ),
         )
@@ -214,7 +217,7 @@ fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         checked = checked,
         onCheckedChange = onChange,
         colors = SwitchDefaults.colors(
-            checkedTrackColor = Ios.colors.green,
+            checkedTrackColor = Ios.colors.keep,
             checkedThumbColor = Color.White,
             checkedBorderColor = Color.Transparent,
             uncheckedTrackColor = Ios.colors.fill,

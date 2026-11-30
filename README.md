@@ -1,12 +1,20 @@
-# MemeSweep 🧹
+# Kash 💸 – Keep or Trash
 
-Android-App (Ziel: Samsung Galaxy S25), die **unnütze Bilder** in der Galerie findet und sie nach
+*(bis 0.12 hieß die App „MemeSweep“; Paketname `com.uvision3d.memesweep` und Repo bleiben gleich, damit Updates weiter funktionieren)*
+
+Android-App (Ziel: Samsung Galaxy S25), die **unnütze Bilder (Trash)** in der Galerie findet und sie nach
 Bestätigung in den Papierkorb verschiebt. Was unnütz ist, bestimmst du selbst: über Kategorien
 und über dein Training. Alles läuft **auf dem Gerät**, es wird nichts hochgeladen.
 
-## Konzept (seit 0.8.0): der Unnütz-Score
+## Design (seit 0.13.0): „Fresh Teal“
 
-Jedes Bild bekommt einen Unnütz-Score zwischen 0 und 1. Die Startseite zeigt alle unnützen Bilder
+Teal `#1DB385` als Marke, Verlauf im Kopfbereich, weiße Karten mit weichem Schatten, Rot nur für Trash,
+Schrift Nunito Sans (SIL OFL, `assets/NUNITO_SANS_OFL.txt`), Tab-Leiste nur mit Icons (`ui/KashIcons.kt`).
+App-Icon als Vektor (`res/drawable/ic_launcher_*.xml`), Logo mit Schriftzug in `res/drawable-nodpi/kash_logo.webp`.
+
+## Konzept (seit 0.8.0): der Kash Score
+
+Jedes Bild bekommt einen Score zwischen 0 und 1 (in der App als **Kash Score 0–99** angezeigt; intern „Unnütz-Score“). Die Startseite zeigt alle unnützen Bilder
 in einer Liste, sortiert nach diesem Score und jeweils mit Begründung.
 
 1. **Kategorien** (`Classifier.memberships` + `Groups`): Jedes Bild gehört zu 0 bis n Kategorien,

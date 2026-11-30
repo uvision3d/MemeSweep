@@ -5,15 +5,19 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,10 +51,10 @@ import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.Category
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    CLEANUP("Aufräumen", Icons.Default.Delete),
-    BROWSE("Stöbern", Icons.Default.Search),
-    TRAIN("Trainieren", Icons.Default.Star),
-    SETTINGS("Einstellungen", Icons.Default.Settings),
+    CLEANUP("Aufräumen", KashIcons.Trash),
+    BROWSE("Stöbern", KashIcons.Search),
+    TRAIN("Trainieren", KashIcons.Book),
+    SETTINGS("Einstellungen", KashIcons.Settings),
 }
 
 @Composable
@@ -76,12 +80,12 @@ fun MainScreen(vm: ScanViewModel) {
     val trainCategories by vm.trainCategories.collectAsStateWithLifecycle()
     val faceClusters by vm.faceClusters.collectAsStateWithLifecycle()
 
-    // Sind nur behaltene Bilder ausgewählt, wird "Behalten" zu "Freigeben".
+    // Sind nur behaltene Bilder ausgewählt, wird "Keep" zu "Freigeben".
     fun onlyKeptSelected(list: List<Candidate>): Boolean {
         val ids = vm.selectedIds(list)
         return ids.isNotEmpty() && ids.all(vm::isKeptItem)
     }
-    fun keepLabelFor(list: List<Candidate>) = if (onlyKeptSelected(list)) "Freigeben" else "Behalten"
+    fun keepLabelFor(list: List<Candidate>) = if (onlyKeptSelected(list)) "Freigeben" else "Keep"
     fun keepOrRelease(list: List<Candidate>) {
         if (onlyKeptSelected(list)) vm.release(vm.selectedIds(list)) else vm.keepSelected(list)
     }
@@ -218,6 +222,9 @@ fun MainScreen(vm: ScanViewModel) {
         }
     }
 
+    // Grüner Streifen hinter der Statusleiste, damit die weißen Symbole beim Scrollen lesbar bleiben.
+    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Ios.colors.headerTop))
+
     // 👤 Personen (über dem aktuellen Tab), darüber ggf. die Fotos einer Person.
     if (personsOpen) {
         BackHandler { personsOpen = false }
@@ -302,39 +309,37 @@ fun MainScreen(vm: ScanViewModel) {
             containerColor = Ios.colors.elevated,
             titleContentColor = Ios.colors.label,
             textContentColor = Ios.colors.secondaryLabel,
-            title = { Text("$n ${if (n == 1) "Bild" else "Bilder"} löschen?") },
+            title = { Text("$n ${if (n == 1) "Bild" else "Bilder"} in den Trash?") },
             text = { Text("Sie landen im Papierkorb und sind dort ca. 30 Tage wiederherstellbar.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = null; vm.trashSelected(list) }) {
-                    Text("Löschen", color = Ios.colors.red, style = MaterialTheme.typography.titleMedium)
+                    Text("Trash", color = Ios.colors.red, style = MaterialTheme.typography.titleMedium)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = null }) {
-                    Text("Abbrechen", color = Ios.colors.blue, style = MaterialTheme.typography.bodyLarge)
+                    Text("Abbrechen", color = Ios.colors.accentDark, style = MaterialTheme.typography.labelLarge)
                 }
             },
         )
     }
 }
 
-/** iOS-Tab-Leiste: dünne Trennlinie, kleine Beschriftung, aktiver Tab in Blau, ohne Material-"Pille". */
+/** Tab-Leiste nur mit Icons (wie in der Referenz): aktiver Tab in Teal, sonst Grau. */
 @Composable
 private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
     Column {
-        HorizontalDivider(thickness = 0.5.dp, color = Ios.colors.separator)
-        NavigationBar(containerColor = Ios.colors.card, tonalElevation = 0.dp) {
+        HorizontalDivider(thickness = 1.dp, color = Ios.colors.separator)
+        NavigationBar(containerColor = Ios.colors.card, tonalElevation = 0.dp, modifier = Modifier.height(72.dp + navBottom())) {
             Tab.entries.forEach { t ->
                 NavigationBarItem(
                     selected = t == current,
                     onClick = { onSelect(t) },
-                    icon = { Icon(t.icon, contentDescription = t.label) },
-                    label = { Text(t.label, style = MaterialTheme.typography.labelSmall) },
+                    icon = { Icon(t.icon, contentDescription = t.label, modifier = Modifier.size(27.dp)) },
+                    alwaysShowLabel = false,
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Ios.colors.blue,
-                        selectedTextColor = Ios.colors.blue,
-                        unselectedIconColor = Ios.colors.secondaryLabel,
-                        unselectedTextColor = Ios.colors.secondaryLabel,
+                        selectedIconColor = Ios.colors.accent,
+                        unselectedIconColor = Ios.colors.inactiveIcon,
                         indicatorColor = Color.Transparent,
                     ),
                 )
@@ -342,3 +347,6 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
         }
     }
 }
+
+@Composable
+private fun navBottom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

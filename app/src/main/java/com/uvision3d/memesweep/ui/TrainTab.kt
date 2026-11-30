@@ -57,7 +57,7 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 /**
- * Tab "Trainieren": Swipe-Karten. ⬅️ unnütz · ➡️ behalten.
+ * Tab "Trainieren": Swipe-Karten. ⬅️ Trash · ➡️ Keep.
  * Die App zeigt die Bilder, bei denen sie am unsichersten ist.
  */
 @Composable
@@ -74,54 +74,44 @@ fun TrainTab(
     var answeredNow by remember { mutableIntStateOf(0) }
     val cards = remember(queue, skipped) { queue.filter { it.item.id !in skipped } }
     val goal = PersonalModel.MIN_PER_CLASS
-    val progress = (minOf(stats.junk, goal) + minOf(stats.keep, goal)) / (2f * goal)
 
     Column(Modifier.fillMaxSize().background(Ios.colors.background)) {
-        LargeTitle("Trainieren") {
+        LargeTitle(
+            "Trainieren",
+            subtitle = "Links wischen = Trash, rechts = Keep. Ab 5× Trash und 5× Keep lernt Kash deinen Geschmack.",
+            extraBottom = 36.dp,
+            content = {
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    if (stats.personalActive) {
+                        HeaderStat("🗑️ Trash", "${stats.junk}×", 1f)
+                        HeaderStat("💚 Keep", "${stats.keep}×", 1f)
+                        HeaderStat("🧠 Modell", "aktiv", 1f)
+                    } else {
+                        HeaderStat("🗑️ Trash", "${minOf(stats.junk, goal)} von $goal", minOf(stats.junk, goal) / goal.toFloat())
+                        HeaderStat("💚 Keep", "${minOf(stats.keep, goal)} von $goal", minOf(stats.keep, goal) / goal.toFloat())
+                    }
+                }
+            },
+        ) {
             TextAction("Anwenden", enabled = answeredNow > 0) {
                 onApply()
                 answeredNow = 0
             }
         }
-        PageIntro("Bring der App bei, was für dich unnütz ist: nach links wischen = unnütz, nach rechts = behalten. Ab 5× „Unnütz“ und 5× „Behalten“ lernt sie deinen Geschmack und findet mehr Passendes. „Anwenden“ übernimmt deine Antworten.")
         // Begrenzte Höhe + eigenes Scrollen: aufgeklappt hat die Liste ~30 Kategorien.
-        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-        CategoryPanel(
-            title = "🎯 Trainieren für",
-            emptyText = "Alle Bilder – tippe, um gezielt Kategorien zu trainieren",
-            choices = com.uvision3d.memesweep.data.Category.entries.filter { !it.protect },
-            selected = trainCategories,
-            counts = counts,
-            onToggle = onToggleTrainCategory,
-            checkMark = "🎯",
-            footer = "Du bekommst nur Karten aus den angehakten Kategorien. Nichts angehakt = alle Bilder.",
-        )
-        }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                if (stats.personalActive) "🗑️ ${stats.junk}× unnütz · 💚 ${stats.keep}× behalten · 🧠 dein Modell ist aktiv"
-                else "🗑️ ${minOf(stats.junk, goal)} von $goal× unnütz · 💚 ${minOf(stats.keep, goal)} von $goal× behalten",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ios.colors.secondaryLabel,
+        Column(Modifier.pullUp(36.dp).heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+            CategoryPanel(
+                title = "Trainieren für",
+                emptyText = "Alle Bilder – tippe, um gezielt Kategorien zu trainieren",
+                choices = com.uvision3d.memesweep.data.Category.entries.filter { !it.protect },
+                selected = trainCategories,
+                counts = counts,
+                onToggle = onToggleTrainCategory,
+                emoji = "🎯",
+                topPadding = 0.dp,
+                footer = "Du bekommst nur Karten aus den angehakten Kategorien. Nichts angehakt = alle Bilder.",
             )
-            if (!stats.personalActive) {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(4.dp)),
-                    color = Ios.colors.blue,
-                    trackColor = Ios.colors.fill,
-                    drawStopIndicator = {},
-                )
-                Text(
-                    "Noch ${maxOf(0, goal - stats.junk)}× „Unnütz“ und ${maxOf(0, goal - stats.keep)}× „Behalten“, dann lernt die App mit.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ios.colors.tertiaryLabel,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
         }
-
         Box(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
@@ -169,9 +159,9 @@ fun TrainTab(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundButton("🗑️", Ios.colors.red, "Unnütz") { onLabel(current.item.id, true); answeredNow++ }
-                RoundButton("⏭️", Ios.colors.secondaryLabel, "Weiß nicht", small = true) { skipped = skipped + current.item.id }
-                RoundButton("💚", Ios.colors.green, "Behalten") { onLabel(current.item.id, false); answeredNow++ }
+                RoundButton("✕", Ios.colors.red, "Trash", filled = true) { onLabel(current.item.id, true); answeredNow++ }
+                RoundButton("🤷‍♂️", Ios.colors.secondaryLabel, "Weiß nicht", small = true) { skipped = skipped + current.item.id }
+                RoundButton("♥", Ios.colors.keep, "Keep", filled = true) { onLabel(current.item.id, false); answeredNow++ }
             }
         }
     }
@@ -199,7 +189,7 @@ private fun SwipeCard(item: MediaItem, onSwiped: (junk: Boolean) -> Unit) {
                                 if (abs(offset.value) > threshold) {
                                     val dir = sign(offset.value)
                                     offset.animateTo(dir * widthPx * 1.6f, tween(220))
-                                    onSwiped(dir < 0) // nach links = unnütz
+                                    onSwiped(dir < 0) // nach links = Trash
                                 } else {
                                     offset.animateTo(0f, spring())
                                 }
@@ -213,8 +203,8 @@ private fun SwipeCard(item: MediaItem, onSwiped: (junk: Boolean) -> Unit) {
                 },
         ) {
             CardFace(item, Modifier.fillMaxSize())
-            Stamp("UNNÜTZ", Ios.colors.red, Modifier.align(Alignment.TopEnd).alpha((-progress).coerceAtLeast(0f)))
-            Stamp("BEHALTEN", Ios.colors.green, Modifier.align(Alignment.TopStart).alpha(progress.coerceAtLeast(0f)))
+            Stamp("TRASH", Ios.colors.red, Modifier.align(Alignment.TopEnd).alpha((-progress).coerceAtLeast(0f)))
+            Stamp("KEEP", Ios.colors.keep, Modifier.align(Alignment.TopStart).alpha(progress.coerceAtLeast(0f)))
         }
     }
 }
@@ -223,8 +213,8 @@ private fun SwipeCard(item: MediaItem, onSwiped: (junk: Boolean) -> Unit) {
 private fun CardFace(item: MediaItem, modifier: Modifier) {
     Box(
         modifier
-            .shadow(12.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
+            .softShadow(RoundedCornerShape(24.dp), Ios.colors.shadow, 14.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(Ios.colors.card),
     ) {
         AsyncImage(
@@ -240,30 +230,34 @@ private fun CardFace(item: MediaItem, modifier: Modifier) {
 private fun Stamp(text: String, color: Color, modifier: Modifier) {
     Text(
         text,
-        color = color,
+        color = Color.White,
         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
         modifier = modifier
             .padding(20.dp)
-            .graphicsLayer { rotationZ = if (text == "UNNÜTZ") 12f else -12f }
-            .border(3.dp, color, RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .graphicsLayer { rotationZ = if (text == "TRASH") 10f else -10f }
+            .background(color, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
 
 @Composable
-private fun RoundButton(icon: String, color: Color, label: String, small: Boolean = false, onClick: () -> Unit) {
+private fun RoundButton(icon: String, color: Color, label: String, small: Boolean = false, filled: Boolean = false, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
                 .size(if (small) 52.dp else 68.dp)
-                .shadow(6.dp, CircleShape)
+                .shadow(if (filled) 10.dp else 6.dp, CircleShape, ambientColor = color.copy(alpha = 0.35f), spotColor = color.copy(alpha = 0.45f))
                 .clip(CircleShape)
-                .background(Ios.colors.card)
-                .border(1.dp, color.copy(alpha = 0.35f), CircleShape)
+                .background(if (filled) color else Ios.colors.card)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
-        ) { Text(icon, style = if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge) }
+        ) {
+            Text(
+                icon,
+                color = if (filled) Color.White else Ios.colors.label,
+                style = if (small) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = Ios.colors.secondaryLabel)
     }

@@ -108,7 +108,7 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         )
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_search)
-            .setContentTitle("MemeSweep scannt deine Galerie 🧹")
+            .setContentTitle("Kash scannt deine Galerie 🧹")
             .setContentText(if (total > 0) "$done / $total Bilder" else "Wird vorbereitet…")
             .setProgress(total, done, total == 0)
             .setOngoing(true)

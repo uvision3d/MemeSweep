@@ -1,5 +1,10 @@
-**Neu in 0.12.4** – Gezielt trainieren 🎯
-- Neue aufklappbare Liste **„🎯 Trainieren für“** oben in „Trainieren“: eine oder mehrere Kategorien anhaken (z. B. nur 💬 Messenger) – du bekommst nur Karten daraus
-- Nichts angehakt = alle Bilder wie bisher
+**Neu in 0.13.0** – MemeSweep heißt jetzt **Kash** 💸 (Keep + Trash)
+- Komplett neues Design „Fresh Teal“: grüner Kopfbereich, weiße Karten mit weichem Schatten, Schrift Nunito Sans
+- Aufräumen: großer **Ring** zeigt, wie viel MB du ausgewählt hast, darunter Trash / Ausgewählt / Geschützt
+- Überall **Keep 💚 / Trash 🗑️** statt Behalten / Unnütz / Löschen
+- Die Zahl auf jedem Bild ist jetzt der **Kash Score** (0–99)
+- Stöbern: Kategorien als Karten mit Vorschaubild, Anzahl und Größe
+- Trainieren: Fortschritt oben, runde Buttons ✕ / 🤷‍♂️ / ♥, Buch-Icon in der Tab-Leiste
+- Tab-Leiste nur mit Icons, neues App-Icon und Logo
 
-Enthält auch 0.12.3: Karten zeigen Herkunft + Grund, klarere Zähler.
+Hinweis: Vor dem Update die **automatische Sperre** (Samsung Auto Blocker) ausschalten, danach wieder einschalten.

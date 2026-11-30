@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.MemeSweep" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.MemeSweep" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/kash_window</item>
+    </style>
 </resources>

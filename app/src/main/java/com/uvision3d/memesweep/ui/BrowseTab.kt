@@ -1,5 +1,23 @@
 package com.uvision3d.memesweep.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -42,6 +60,8 @@ fun BrowseTab(
             .sortedByDescending { it.item.timestampMs }
     }
     val sel = remember(list, selected) { list.filter { it.selKey in selected } }
+    val byCategory = remember(candidates) { candidates.groupBy { it.category } }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val allSelected = list.isNotEmpty() && sel.size == list.size
 
     Box(Modifier.fillMaxSize().background(Ios.colors.background)) {
@@ -53,37 +73,45 @@ fun BrowseTab(
             onPreview = onPreview,
             emptyText = if (shownCategories.isEmpty()) "Hak oben Kategorien an, um sie anzuzeigen ☝️" else "Keine Bilder in diesen Kategorien ✨",
             header = {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
-                    androidx.compose.foundation.layout.Column {
-                        LargeTitle("Stöbern")
-                        PageIntro("Schau dir deine Bilder nach Kategorien an – auch mehrere gleichzeitig. Hier wird nichts vorgeschlagen oder vorausgewählt: Du entscheidest selbst, was du behältst oder löschst.")
-                    }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "panel") {
-                    CategoryPanel(
-                        title = "Kategorien anzeigen",
-                        emptyText = "Noch keine – tippe zum Auswählen",
-                        choices = Category.entries.toList(),
-                        selected = shownCategories,
-                        counts = counts,
-                        onToggle = onToggleCategory,
-                        checkMark = "👁",
-                        initiallyExpanded = shownCategories.isEmpty(),
-                        footer = "Du kannst beliebig viele Kategorien gleichzeitig anzeigen. Jedes Bild erscheint nur einmal.",
+                fullItem("title") {
+                    LargeTitle(
+                        "Stöbern",
+                        subtitle = "Deine Bilder nach Kategorien – auch mehrere gleichzeitig. Hier ist nichts vorausgewählt, du entscheidest selbst.",
+                        extraBottom = 36.dp,
                     )
                 }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "toolbar") {
+                fullItem("panel") {
+                    Column(Modifier.pullUp(36.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val withImages = Category.entries.filter { (counts[it] ?: 0) > 0 }
+                        val visible = if (showAll || shownCategories.isEmpty()) withImages else withImages.filter { it in shownCategories }
+                        visible.forEach { cat ->
+                            val members = byCategory[cat].orEmpty()
+                            CategoryCard(
+                                cat = cat,
+                                count = counts[cat] ?: 0,
+                                bytes = members.sumOf { it.item.sizeBytes },
+                                thumb = members.firstOrNull()?.item?.uri,
+                                on = cat in shownCategories,
+                                onToggle = { onToggleCategory(cat, cat !in shownCategories) },
+                            )
+                        }
+                        if (shownCategories.isNotEmpty()) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextAction(if (showAll) "Nur Auswahl zeigen" else "Weitere Kategorien (${withImages.size - visible.size})") { showAll = !showAll }
+                            }
+                        }
+                    }
+                }
+                fullItem("toolbar") {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "${list.size} Bilder · Tippen = auswählen · lang = Vorschau",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ios.colors.secondaryLabel,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextAction(if (allSelected) "Keine" else "Alle auswählen", enabled = list.isNotEmpty()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Deine Auswahl · ${list.size} Bilder", style = MaterialTheme.typography.titleMedium, color = Ios.colors.label)
+                            Text("Tippen = auswählen · lang = Vorschau", style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
+                        }
+                        IosButton(if (allSelected) "Keine" else "Alle", filled = false, enabled = list.isNotEmpty()) {
                             onSelectAll(list, !allSelected)
                         }
                     }
@@ -98,5 +126,52 @@ fun BrowseTab(
             keepLabel = keepLabelFor(list),
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+/** Kategorie-Karte wie in der Referenz: Bild links, fetter Titel, graue Beschreibung, Meta-Zeile, Häkchen rechts. */
+@Composable
+private fun CategoryCard(cat: Category, count: Int, bytes: Long, thumb: android.net.Uri?, on: Boolean, onToggle: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .softShadow(shape, Ios.colors.shadow)
+            .clip(shape)
+            .background(Ios.colors.card)
+            .then(if (on) Modifier.border(2.dp, Ios.colors.accent, shape) else Modifier)
+            .clickable(onClick = onToggle)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Ios.colors.fill), contentAlignment = Alignment.Center) {
+            if (thumb != null) {
+                coil3.compose.AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(cat.emoji, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${cat.emoji} ${cat.title}", style = MaterialTheme.typography.titleMedium, color = Ios.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(cat.subtitle, style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "🖼️ $count  ·  💾 ${android.text.format.Formatter.formatShortFileSize(context, bytes)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Ios.colors.secondaryLabel,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(if (on) Ios.colors.accent else Color.Transparent)
+                .border(2.dp, if (on) Ios.colors.accent else Ios.colors.tertiaryLabel, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { if (on) Text("✓", style = MaterialTheme.typography.labelMedium, color = Color.White) }
     }
 }

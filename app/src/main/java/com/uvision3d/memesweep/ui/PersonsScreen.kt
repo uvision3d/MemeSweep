@@ -196,7 +196,7 @@ fun PersonsScreen(
                     }
                 }
                 SectionFooter(
-                    if (editing) "Entfernen löscht nur die Person aus MemeSweep – deine Fotos und Kontakte bleiben."
+                    if (editing) "Entfernen löscht nur die Person aus Kash – deine Fotos und Kontakte bleiben."
                     else "Tippe auf eine Person, um zu prüfen, auf welchen Fotos sie erkannt wird. Entfernen: „Bearbeiten“ oben rechts.",
                 )
             }
@@ -207,7 +207,7 @@ fun PersonsScreen(
                         "Aus Kontakten hinzufügen",
                         subtitle = "Profilbild als Vorlage nehmen",
                         emoji = "📇",
-                        emojiTint = Ios.colors.blue.copy(alpha = 0.2f),
+                        emojiTint = Ios.colors.accent.copy(alpha = 0.2f),
                         chevron = true,
                         onClick = ::openContacts,
                     )
@@ -254,7 +254,7 @@ fun PersonsScreen(
                     Text("Entfernen", color = Ios.colors.red, style = MaterialTheme.typography.titleMedium)
                 }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen", color = Ios.colors.blue) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen", color = Ios.colors.accent) } },
         )
     }
 
@@ -281,7 +281,7 @@ fun PersonsScreen(
                         Text("…oder gehört zu:", modifier = Modifier.padding(top = 12.dp))
                         persons.forEach { info ->
                             TextButton(onClick = { onNameCluster(cluster, info.person.name, info.person.id); naming = null }) {
-                                Text("👤 ${info.person.name}", color = Ios.colors.blue)
+                                Text("👤 ${info.person.name}", color = Ios.colors.accent)
                             }
                         }
                     }
@@ -289,10 +289,10 @@ fun PersonsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { onNameCluster(cluster, name, null); naming = null }, enabled = name.isNotBlank()) {
-                    Text("Schützen 🛡️", color = Ios.colors.blue, style = MaterialTheme.typography.titleMedium)
+                    Text("Schützen 🛡️", color = Ios.colors.accent, style = MaterialTheme.typography.titleMedium)
                 }
             },
-            dismissButton = { TextButton(onClick = { naming = null }) { Text("Abbrechen", color = Ios.colors.blue) } },
+            dismissButton = { TextButton(onClick = { naming = null }) { Text("Abbrechen", color = Ios.colors.accent) } },
         )
     }
 
@@ -365,7 +365,7 @@ fun PersonPhotosScreen(
             onPreview = onPreview,
             emptyText = "Auf keinem Foto erkannt.",
             header = {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "info") {
+                fullItem("info") {
                     Column(Modifier.padding(16.dp)) {
                         Text(
                             "${photos.size} Fotos, auf denen $name erkannt wird – sortiert nach Ähnlichkeit. " +
@@ -387,8 +387,8 @@ fun PersonPhotosScreen(
             titleContentColor = Ios.colors.label,
             title = { Text("Umbenennen") },
             text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { onRename(text); renaming = false }) { Text("Fertig", color = Ios.colors.blue) } },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Abbrechen", color = Ios.colors.blue) } },
+            confirmButton = { TextButton(onClick = { onRename(text); renaming = false }) { Text("Fertig", color = Ios.colors.accent) } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Abbrechen", color = Ios.colors.accent) } },
         )
     }
     if (confirmDelete) {
@@ -400,7 +400,7 @@ fun PersonPhotosScreen(
             title = { Text("$name entfernen?") },
             text = { Text("Fotos von $name sind dann nicht mehr geschützt. Die Fotos selbst bleiben.") },
             confirmButton = { TextButton(onClick = { onDelete(); confirmDelete = false }) { Text("Entfernen", color = Ios.colors.red) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen", color = Ios.colors.blue) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen", color = Ios.colors.accent) } },
         )
     }
 }

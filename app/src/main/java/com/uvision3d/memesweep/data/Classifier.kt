@@ -25,11 +25,11 @@ enum class Category(
     val group: Group,
     val protect: Boolean = false,
 ) {
-    SCREENSHOT("Screenshots", "Bildschirmfotos – ältere zählen als unnützer", "📱", Group.SOURCE),
+    SCREENSHOT("Screenshots", "Bildschirmfotos – ältere sind eher Trash", "📱", Group.SOURCE),
     MESSENGER("Messenger", "WhatsApp, Telegram, Insta & Co.", "💬", Group.SOURCE),
     DOWNLOADS("Downloads", "Aus Browser oder Apps gespeichert", "⬇️", Group.SOURCE),
 
-    DUPLICATES("Doppelte & fast gleiche", "⭐ = bestes der Gruppe bleibt, Kopien gelten als unnütz", "👯", Group.DUPES),
+    DUPLICATES("Doppelte & fast gleiche", "⭐ = bestes der Gruppe bleibt, Kopien sind Trash", "👯", Group.DUPES),
     FORWARDED("Mehrfach weitergeleitet", "Dasselbe Bild in mehreren Chats", "🔁", Group.DUPES),
     BURST("Serienbilder", "Viele Kamerafotos in wenigen Sekunden – ⭐ = schärfstes", "📸", Group.DUPES),
     SCREENSHOT_SERIES("Screenshot-Serien", "Mehrere Screenshots kurz hintereinander", "🧩", Group.DUPES),

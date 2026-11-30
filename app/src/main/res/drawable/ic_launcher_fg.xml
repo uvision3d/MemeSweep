@@ -1,15 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Besen/Funkeln-Symbol auf 108dp-Canvas, Inhalt in der sicheren Zone (66dp) -->
+<!-- Kash-Logo: links Karte mit Häkchen (Keep), rechts Karte mit Mülleimer (Trash), dazwischen der Swipe-Strich. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stiel -->
-    <path android:fillColor="#FFFFFF" android:pathData="M64,28 L68,32 L52,52 L48,48 Z" />
-    <!-- Besenkopf -->
-    <path android:fillColor="#FFD54F" android:pathData="M46,46 L56,56 L50,72 C44,78 34,76 30,74 C32,70 34,62 40,52 Z" />
-    <!-- Funkeln -->
-    <path android:fillColor="#FFFFFF" android:pathData="M72,58 L74,64 L80,66 L74,68 L72,74 L70,68 L64,66 L70,64 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M36,32 L37.5,36 L41.5,37.5 L37.5,39 L36,43 L34.5,39 L30.5,37.5 L34.5,36 Z" />
+    <group android:scaleX="1.12" android:scaleY="1.12" android:pivotX="55" android:pivotY="55">
+    <!-- Keep-Karte, links vom Strich -->
+    <group android:name="keep">
+        <clip-path android:pathData="M0,0 L100.5,0 L8.1,108 L0,108 Z" />
+        <group android:rotation="-8" android:pivotX="46" android:pivotY="49">
+            <path android:fillColor="#E6FBF4" android:fillAlpha="0.85"
+                android:pathData="M32,31 h28 a4,4 0 0 1 4,4 v28 a4,4 0 0 1 -4,4 h-28 a4,4 0 0 1 -4,-4 v-28 a4,4 0 0 1 4,-4 z" />
+            <path android:fillColor="#1FA77E"
+                android:pathData="M34.5,34 h23 a2.5,2.5 0 0 1 2.5,2.5 v21 a2.5,2.5 0 0 1 -2.5,2.5 h-23 a2.5,2.5 0 0 1 -2.5,-2.5 v-21 a2.5,2.5 0 0 1 2.5,-2.5 z" />
+            <path android:strokeColor="#C9F7E6" android:strokeWidth="3.6"
+                android:strokeLineCap="round" android:strokeLineJoin="round"
+                android:pathData="M39.5,47.5 L44.5,52.5 L53,42.5" />
+        </group>
+    </group>
+    <!-- Trash-Karte, rechts vom Strich -->
+    <group android:name="trash">
+        <clip-path android:pathData="M103.5,0 L108,0 L108,108 L11.1,108 Z" />
+        <group android:rotation="-8" android:pivotX="63" android:pivotY="59">
+            <path android:fillColor="#E6FBF4"
+                android:pathData="M48,41 h30 a4,4 0 0 1 4,4 v28 a4,4 0 0 1 -4,4 h-30 a4,4 0 0 1 -4,-4 v-28 a4,4 0 0 1 4,-4 z" />
+        </group>
+        <path android:strokeColor="#EF4F57" android:strokeWidth="2.4"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M56.5,56 h17 M61.5,56 v-3 h7 v3 M58.5,56 l1.4,13 h10.2 l1.4,-13" />
+    </group>
+    <!-- Swipe-Strich -->
+    <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.95" android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M30,84 L80,26" />
+    </group>
 </vector>

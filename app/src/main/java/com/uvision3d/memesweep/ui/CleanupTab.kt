@@ -3,6 +3,16 @@ package com.uvision3d.memesweep.ui
 import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +49,7 @@ import com.uvision3d.memesweep.data.Candidate
 import com.uvision3d.memesweep.data.Category
 import com.uvision3d.memesweep.data.selKey
 
-/** Tab "Aufräumen": die Unnütz-Liste als Foto-Raster. */
+/** Tab "Aufräumen": grüner Kopf mit Ring, Karten zum Einstellen, darunter die Trash-Funde als Raster. */
 @Composable
 fun CleanupTab(
     scanState: ScanState,
@@ -55,7 +65,7 @@ fun CleanupTab(
     onSelectAll: (Boolean) -> Unit,
     onPreview: (Candidate) -> Unit,
     onKeepSelected: () -> Unit,
-    keepLabel: String = "Behalten",
+    keepLabel: String = "Keep",
     onDeleteSelected: () -> Unit,
     onRescan: () -> Unit,
     justUpdated: Boolean = false,
@@ -82,103 +92,102 @@ fun CleanupTab(
             selectionMode = true,
             onToggle = onToggle,
             onPreview = onPreview,
-            emptyText = if (junkCategories.isEmpty()) "Wähle oben aus, was für dich unnütz ist ☝️" else "Nichts Unnützes gefunden ✨",
+            emptyText = if (junkCategories.isEmpty()) "Wähle oben aus, was für dich Trash ist ☝️" else "Kein Trash gefunden ✨",
             header = {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
-                    Column {
-                        LargeTitle("Aufräumen") {
-                            TextAction("↻", enabled = scanState !is ScanState.Scanning, onClick = onRescan)
+                fullItem("top") {
+                    val keptOrHidden = keptCount + hiddenProtected
+                    LargeTitle("Kash", extraBottom = 64.dp, actions = {
+                        TextAction("↻ Scan", enabled = scanState !is ScanState.Scanning, onClick = onRescan)
+                    }, content = {
+                        RingHeader(
+                            scanState = scanState,
+                            count = junk.size,
+                            bytes = junk.sumOf { it.item.sizeBytes },
+                            selCount = sel.size,
+                            selBytes = sel.sumOf { it.item.sizeBytes },
+                            protectedCount = hiddenProtected,
+                        )
+                    })
+                    Column(Modifier.pullUp(64.dp)) {
+                        if (justUpdated) {
+                            Box(Modifier.padding(bottom = 12.dp)) { ReenableBlockerCard(installedVersion, onDismissJustUpdated) }
                         }
-                        PageIntro("Hier findest du Bilder, die du wahrscheinlich nicht brauchst – sortiert nach Unnütz-Score. Du legst fest, was unnütz ist und was geschützt bleibt. Angehakte Bilder löschst du unten; sie liegen danach 30 Tage im Papierkorb.")
-                    }
-                }
-                if (justUpdated) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "reenable") {
-                        Box(Modifier.padding(top = 12.dp)) { ReenableBlockerCard(installedVersion, onDismissJustUpdated) }
-                    }
-                }
-                if (update !is UpdateState.None) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "update") {
-                        Box(Modifier.padding(top = 12.dp)) { UpdateBanner(update, installedVersion, onInstallUpdate) }
-                    }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
-                    Hero(scanState, junk.size, junk.sumOf { it.item.sizeBytes }, sel.size, sel.sumOf { it.item.sizeBytes })
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "categories") {
-                    Column(Modifier.padding(top = 8.dp)) {
+                        if (update !is UpdateState.None) {
+                            Box(Modifier.padding(bottom = 12.dp)) { UpdateBanner(update, installedVersion, onInstallUpdate) }
+                        }
                         CategoryPanel(
-                            title = "Was ist für dich unnütz?",
+                            title = "Was ist für dich Trash?",
                             emptyText = "Noch nichts ausgewählt – tippe zum Auswählen",
                             choices = Category.entries.filter { !it.protect },
                             selected = junkCategories,
                             counts = counts,
                             onToggle = onToggleCategory,
+                            emoji = "🗑️",
+                            emojiTint = Ios.colors.redTint,
+                            topPadding = 0.dp,
                         )
                         CategoryPanel(
-                            title = "🛡️ Was möchtest du schützen?",
+                            title = "Was möchtest du schützen?",
                             emptyText = "Nur Kinder & Ausweise",
                             choices = ProtectPrefs.CHOOSABLE,
                             selected = protectCategories,
                             counts = counts,
                             onToggle = onToggleProtect,
                             checkMark = "🛡️",
-                            checkColor = Ios.colors.green,
+                            checkColor = Ios.colors.keep,
                             locked = ProtectPrefs.ALWAYS,
-                            footer = "Geschützte Bilder erscheinen nie als unnütz – auch wenn sie z. B. aus dem Messenger kommen. " +
-                                "Eine Kategorie ist entweder unnütz oder geschützt.",
+                            emoji = "🛡️",
+                            footer = "Geschützte Bilder sind nie Trash – auch wenn sie z. B. aus dem Messenger kommen. " +
+                                "Eine Kategorie ist entweder Trash oder geschützt.",
                         )
                         Column(Modifier.padding(top = 12.dp)) {
                             InsetGroup {
                                 GroupRow(
-                                    title = "👤 Personen schützen",
+                                    title = "Personen schützen",
                                     subtitle = if (personsProtected == 0) "Dich oder bestimmte Leute per Gesichtserkennung"
                                     else "$personsProtected ${if (personsProtected == 1) "Person" else "Personen"} geschützt",
+                                    emoji = "👤",
                                     chevron = true,
                                     onClick = onOpenPersons,
                                 )
                             }
                         }
-                    }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "preselect") {
-                    Column(Modifier.padding(top = 12.dp)) {
-                        InsetGroup {
-                            GroupRow(
-                                title = "Vorauswahl",
-                                subtitle = if (preselectEnabled) "Sichere Funde sind schon angehakt" else "Aus – du hakst alles selbst an",
-                                emoji = "✅",
-                                emojiTint = Ios.colors.green.copy(alpha = 0.2f),
-                                trailing = { IosSwitch(preselectEnabled, onPreselectChange) },
-                            )
-                            RowDivider(inset = 58)
-                            GroupRow(
-                                title = "Behaltene & Geschützte anzeigen",
-                                subtitle = when {
-                                    keptCount + hiddenProtected == 0 -> "Gerade ist nichts ausgeblendet"
-                                    showKept -> "Unten in der Liste (💚 behalten · 🛡️ geschützt)"
-                                    else -> "💚 $keptCount behalten · 🛡️ $hiddenProtected geschützt – zum Umentscheiden einblenden"
-                                },
-                                emoji = "💚",
-                                emojiTint = Ios.colors.green.copy(alpha = 0.2f),
-                                enabled = keptCount + hiddenProtected > 0 || showKept,
-                                trailing = { IosSwitch(showKept, onShowKeptChange) },
-                            )
+                        Column(Modifier.padding(top = 12.dp)) {
+                            InsetGroup {
+                                GroupRow(
+                                    title = "Vorauswahl",
+                                    subtitle = if (preselectEnabled) "Sichere Funde sind schon angehakt" else "Aus – du hakst alles selbst an",
+                                    trailing = { IosSwitch(preselectEnabled, onPreselectChange) },
+                                )
+                                RowDivider()
+                                GroupRow(
+                                    title = "Keep & Geschützte anzeigen",
+                                    subtitle = when {
+                                        keptOrHidden == 0 -> "Gerade ist nichts ausgeblendet"
+                                        showKept -> "Unten in der Liste (💚 Keep · 🛡️ geschützt)"
+                                        else -> "💚 $keptCount Keep · 🛡️ $hiddenProtected geschützt – zum Umentscheiden einblenden"
+                                    },
+                                    enabled = keptOrHidden > 0 || showKept,
+                                    trailing = { IosSwitch(showKept, onShowKeptChange) },
+                                )
+                            }
                         }
                     }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "toolbar") {
+                fullItem("toolbar") {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "${junk.size} Bilder · Tippen = auswählen · lang = Vorschau",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ios.colors.secondaryLabel,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextAction(if (allSelected) "Keine" else "Alle auswählen", enabled = junk.isNotEmpty()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${junk.size}× Trash gefunden", style = MaterialTheme.typography.titleMedium, color = Ios.colors.label)
+                            Text(
+                                "Zahl = Kash Score · Tippen = auswählen · lang = Vorschau",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Ios.colors.secondaryLabel,
+                            )
+                        }
+                        IosButton(if (allSelected) "Keine" else "Alle", filled = false, enabled = junk.isNotEmpty()) {
                             onSelectAll(!allSelected)
                         }
                     }
@@ -198,7 +207,7 @@ fun CleanupTab(
 
 /**
  * Aufklappbare iOS-Liste mit Häkchen: zugeklappt eine Zusammenfassung, aufgeklappt die Kategorien
- * nach Gruppen. Genutzt für "Was ist für dich unnütz?" und "Was möchtest du schützen?".
+ * nach Gruppen. Genutzt für "Was ist für dich Trash?" und "Was möchtest du schützen?".
  * [locked]: fest angehakt, nicht abwählbar (Kinder & Ausweise beim Schützen).
  */
 @Composable
@@ -210,23 +219,29 @@ fun CategoryPanel(
     counts: Map<Category, Int>,
     onToggle: (Category, Boolean) -> Unit,
     checkMark: String = "✓",
-    checkColor: androidx.compose.ui.graphics.Color = Ios.colors.blue,
+    checkColor: androidx.compose.ui.graphics.Color = Ios.colors.accent,
     locked: Set<Category> = emptySet(),
     footer: String? = null,
     initiallyExpanded: Boolean = false,
+    emoji: String? = null,
+    emojiTint: androidx.compose.ui.graphics.Color = Ios.colors.accentTint,
+    topPadding: androidx.compose.ui.unit.Dp = 12.dp,
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     val active = choices.filter { it in selected }
-    Column(Modifier.padding(top = 12.dp)) {
+    Column(Modifier.padding(top = topPadding)) {
         InsetGroup {
             GroupRow(
                 title = title,
                 subtitle = if (active.isEmpty()) emptyText else active.joinToString(" · ") { "${it.emoji} ${it.title}" },
+                emoji = emoji,
+                emojiTint = emojiTint,
                 trailing = {
                     Text(
                         if (expanded) "Fertig" else "Ändern",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Ios.colors.blue,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Ios.colors.accentDark,
+                        modifier = Modifier.clip(CircleShape).background(Ios.colors.accentTint).padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 },
                 onClick = { expanded = !expanded },
@@ -240,7 +255,7 @@ fun CategoryPanel(
                     SectionHeader(group.title.substringAfter(' '))
                     InsetGroup {
                         cats.forEachIndexed { i, cat ->
-                            if (i > 0) RowDivider(inset = 58)
+                            if (i > 0) RowDivider(inset = 72)
                             val on = cat in selected
                             val isLocked = cat in locked
                             val n = counts[cat] ?: 0
@@ -250,11 +265,20 @@ fun CategoryPanel(
                                 emoji = cat.emoji,
                                 onClick = if (isLocked) null else { { onToggle(cat, !on) } },
                                 trailing = {
-                                    Text(
-                                        if (on) checkMark else "",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = checkColor,
-                                    )
+                                    if (checkMark == "✓") {
+                                        Box(
+                                            Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(if (on) checkColor else androidx.compose.ui.graphics.Color.Transparent)
+                                                .border(2.dp, if (on) checkColor else Ios.colors.tertiaryLabel, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (on) Text("✓", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White)
+                                        }
+                                    } else {
+                                        Text(if (on) checkMark else "", style = MaterialTheme.typography.titleLarge, color = checkColor)
+                                    }
                                 },
                             )
                         }
@@ -266,61 +290,67 @@ fun CategoryPanel(
     }
 }
 
-/** Speicher-Karte: wie viel Unnützes gefunden wurde – oder der Scan-Fortschritt. */
+/** Ring im grünen Kopfbereich: ausgewählte MB von allen Trash-MB, darunter 3 Kennzahlen – oder der Scan-Fortschritt. */
 @Composable
-private fun Hero(scanState: ScanState, count: Int, bytes: Long, selCount: Int, selBytes: Long) {
+private fun RingHeader(scanState: ScanState, count: Int, bytes: Long, selCount: Int, selBytes: Long, protectedCount: Int) {
     val context = LocalContext.current
-    Column(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Ios.colors.card)
-            .padding(20.dp),
-    ) {
-        if (scanState is ScanState.Scanning) {
-            Text(scanState.phase, style = MaterialTheme.typography.titleMedium, color = Ios.colors.label)
-            Spacer(Modifier.height(10.dp))
-            if (scanState.total > 0) {
-                LinearProgressIndicator(
-                    progress = { scanState.done.toFloat() / scanState.total },
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                    color = Ios.colors.blue,
-                    trackColor = Ios.colors.fill,
-                    drawStopIndicator = {},
-                )
-                Text(
-                    "${scanState.done} von ${scanState.total} · läuft auch im Hintergrund",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ios.colors.secondaryLabel,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            } else {
-                LinearProgressIndicator(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                    color = Ios.colors.blue,
-                    trackColor = Ios.colors.fill,
-                )
+    val mint = Ios.colors.mint
+    val scanning = scanState as? ScanState.Scanning
+    val fraction = when {
+        scanning != null && scanning.total > 0 -> scanning.done.toFloat() / scanning.total
+        scanning != null -> 0f
+        bytes > 0 -> selBytes.toFloat() / bytes
+        else -> 0f
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 20.dp.toPx()
+                val inset = stroke / 2
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                drawArc(Color.White.copy(alpha = 0.16f), 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+                if (fraction > 0f) {
+                    drawArc(mint, -90f, 360f * fraction.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                }
             }
-            Spacer(Modifier.height(16.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (scanning != null) {
+                    Text(
+                        if (scanning.total > 0) "${(fraction * 100).toInt()} %" else "…",
+                        style = MaterialTheme.typography.displayLarge,
+                        color = Color.White,
+                    )
+                    Text(scanning.phase, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 36.dp))
+                } else {
+                    Text(Formatter.formatShortFileSize(context, selBytes), style = MaterialTheme.typography.displayLarge, color = Color.White)
+                    Text(
+                        "ausgewählt von ${Formatter.formatShortFileSize(context, bytes)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f),
+                    )
+                }
+            }
         }
-        Text("Kann weg", style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
-        Text(
-            Formatter.formatShortFileSize(context, bytes),
-            style = MaterialTheme.typography.displaySmall,
-            color = Ios.colors.red,
-        )
-        Text(
-            "$count unnütze Bilder · $selCount ausgewählt (${Formatter.formatShortFileSize(context, selBytes)})",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ios.colors.secondaryLabel,
-        )
+        if (scanning != null && scanning.total > 0) {
+            Text(
+                "${scanning.done} von ${scanning.total} · läuft auch im Hintergrund",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            val all = (count + protectedCount).coerceAtLeast(1)
+            HeaderStat("Trash", "$count Bilder", if (count > 0) 1f else 0f)
+            HeaderStat("Ausgewählt", "$selCount Bilder", if (count > 0) selCount.toFloat() / count else 0f)
+            HeaderStat("Geschützt", "$protectedCount Bilder", protectedCount.toFloat() / all)
+        }
         if (scanState is ScanState.Done) {
             Text(
                 "von ${scanState.totalImages} Bildern in deiner Galerie",
                 style = MaterialTheme.typography.bodySmall,
-                color = Ios.colors.tertiaryLabel,
+                color = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
     }

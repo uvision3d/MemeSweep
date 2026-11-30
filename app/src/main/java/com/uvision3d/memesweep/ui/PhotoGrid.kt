@@ -70,13 +70,13 @@ fun PhotoGrid(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(118.dp),
         modifier = modifier.fillMaxSize().background(Ios.colors.background),
-        contentPadding = PaddingValues(bottom = 120.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        contentPadding = PaddingValues(start = GridEdge, end = GridEdge, bottom = 130.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         header()
         if (candidates.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+            fullItem("empty") {
                 Text(
                     emptyText,
                     style = MaterialTheme.typography.bodyLarge,
@@ -107,9 +107,11 @@ private fun PhotoTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier
             .aspectRatio(1f)
+            .clip(shape)
             .background(Ios.colors.fill)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
@@ -119,7 +121,7 @@ private fun PhotoTile(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        if (isSelected) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.18f)))
+        if (isSelected) Box(Modifier.fillMaxSize().border(3.dp, Ios.colors.accent, shape))
 
         // Oben links: Schutz / bestes Bild
         val badge = when {
@@ -129,33 +131,33 @@ private fun PhotoTile(
             else -> null
         }
         if (badge != null) {
-            Text(badge, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.TopStart).padding(5.dp))
+            Text(badge, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
         }
-        // Unten links: Score als kleine Kapsel
+        // Unten links: Kash Score als weiße Kapsel
         val score = cand.score
         if (score != null && score > 0f) {
             Text(
-                "${(score * 100).toInt()} %",
+                kashScore(score),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
+                color = scoreColor(score),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(5.dp)
+                    .padding(6.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .background(Color.White.copy(alpha = 0.92f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
-        // Unten rechts: iOS-Auswahlkreis
+        // Oben rechts: Auswahlkreis
         if (selectionMode) {
             Box(
                 Modifier
-                    .align(Alignment.BottomEnd)
+                    .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) Ios.colors.blue else Color.Black.copy(alpha = 0.2f))
-                    .border(1.5.dp, Color.White, CircleShape),
+                    .background(if (isSelected) Ios.colors.accent else Color.Black.copy(alpha = 0.25f))
+                    .border(2.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isSelected) Text("✓", color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -164,7 +166,14 @@ private fun PhotoTile(
     }
 }
 
-/** Schwebende Leiste unten (wie die Auswahl-Leiste in iOS Fotos). */
+/** Kash Score 0–99: wie wahrscheinlich ein Bild Trash ist. */
+fun kashScore(score: Float): String = (score * 100).toInt().coerceIn(0, 99).toString()
+
+@Composable
+fun scoreColor(score: Float): Color =
+    if (score >= 0.8f) Ios.colors.red else if (score >= 0.5f) Ios.colors.orange else Ios.colors.accentDark
+
+/** Schwebende weiße Pillen-Leiste unten: Anzahl/MB links, Keep und Trash rechts. */
 @Composable
 fun SelectionBar(
     count: Int,
@@ -172,31 +181,36 @@ fun SelectionBar(
     onKeep: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    keepLabel: String = "Behalten",
+    keepLabel: String = "Keep",
 ) {
     val context = LocalContext.current
     // Kein navigationBarsPadding: die Leiste sitzt über der Tab-Leiste, die das schon übernimmt.
     Row(
         modifier
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .shadow(16.dp, RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .shadow(18.dp, CircleShape, ambientColor = Ios.colors.shadow.copy(alpha = 0.2f), spotColor = Ios.colors.shadow.copy(alpha = 0.25f))
+            .clip(CircleShape)
             .background(Ios.colors.elevated)
-            .padding(8.dp),
+            .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TextAction(keepLabel, color = Ios.colors.green, enabled = count > 0, onClick = onKeep)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f)) {
             Text(
                 if (count == 0) "Nichts ausgewählt" else "$count ausgewählt",
                 style = MaterialTheme.typography.labelLarge,
                 color = Ios.colors.label,
             )
-            if (count > 0) {
-                Text(Formatter.formatShortFileSize(context, bytes), style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
-            }
+            Text(
+                if (count > 0) Formatter.formatShortFileSize(context, bytes) + " · 30 Tage im Papierkorb" else "Tippe Bilder an",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ios.colors.secondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        IosButton("Löschen", color = Ios.colors.red, enabled = count > 0, onClick = onDelete)
+        IosButton(keepLabel, color = Ios.colors.accent, filled = false, enabled = count > 0, onClick = onKeep)
+        IosButton("Trash", color = Ios.colors.red, enabled = count > 0, onClick = onDelete)
     }
 }
 
@@ -231,31 +245,35 @@ fun PhotoSheet(
                 .padding(bottom = 8.dp),
         ) {
             // Bild: nimmt den restlichen Platz ein (schrumpft statt zu scrollen).
-            AsyncImage(
-                model = item.uri,
-                contentDescription = item.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp)),
-            )
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ios.colors.card)) {
+                AsyncImage(
+                    model = item.uri,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                cand.score?.takeIf { it > 0f }?.let { s ->
+                    Text(
+                        "Kash Score ${kashScore(s)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .clip(CircleShape)
+                            .background(scoreColor(s))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
 
             // Score + Kurzinfo in einer Zeile
             Row(verticalAlignment = Alignment.CenterVertically) {
-                cand.score?.takeIf { it > 0f }?.let { s ->
-                    Text(
-                        "${(s * 100).toInt()} %",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = if (s >= 0.8f) Ios.colors.red else if (s >= 0.5f) Ios.colors.orange else Ios.colors.green,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         item.relativePath.trimEnd('/').substringAfterLast('/').ifEmpty { item.name },
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = Ios.colors.label,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -274,9 +292,10 @@ fun PhotoSheet(
                 Modifier
                     .padding(top = 10.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .softShadow(RoundedCornerShape(16.dp), Ios.colors.shadow)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Ios.colors.card)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 cand.reasons.take(4).forEach { r ->
                     Text(
@@ -292,13 +311,12 @@ fun PhotoSheet(
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                IosButton(if (kept) "↩️ Nicht mehr behalten" else "💚 Behalten", color = Ios.colors.green, filled = false, modifier = Modifier.weight(1f), onClick = onKeep)
-                IosButton("🗑️ Unnütz", color = Ios.colors.red, filled = false, modifier = Modifier.weight(1f), onClick = onJunk)
+                IosButton(if (kept) "↩️ Nicht mehr Keep" else "💚 Keep", color = Ios.colors.accent, filled = false, modifier = Modifier.weight(1f), onClick = onKeep)
+                IosButton("🗑️ Trash", color = Ios.colors.red, modifier = Modifier.weight(1f), onClick = onJunk)
             }
             if (onSimilar != null) {
                 IosButton(
                     "🔍 Ähnliche Bilder anzeigen",
-                    filled = false,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     onClick = onSimilar,
                 )

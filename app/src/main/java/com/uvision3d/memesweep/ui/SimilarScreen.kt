@@ -41,7 +41,7 @@ fun SimilarScreen(
     onSelectAll: (Boolean) -> Unit,
     onPreview: (Candidate) -> Unit,
     onKeepSelected: () -> Unit,
-    keepLabel: String = "Behalten",
+    keepLabel: String = "Keep",
     onDeleteSelected: () -> Unit,
 ) {
     val sel = remember(results, selected) { results.filter { it.selKey in selected } }
@@ -61,7 +61,7 @@ fun SimilarScreen(
                 onPreview = onPreview,
                 emptyText = "Für dieses Bild gibt es keinen Fingerabdruck – erst scannen lassen.",
                 header = {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "segments") {
+                    fullItem("segments") {
                         Column(Modifier.padding(16.dp)) {
                             Text(
                                 "Zeigt Bilder, die dem Ausgangsbild ⭐ ähneln – egal in welcher Kategorie. Oben wählst du, wie ähnlich sie sein müssen. Praktisch, um Serien und Kopien auf einen Schlag aufzuräumen.",
@@ -96,29 +96,30 @@ fun SimilarScreen(
 /** iOS-Segment-Umschalter. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    // Aktives Segment: hell = Weiß (wie iOS), dunkel = erhöhtes Grau.
-    val activeBg = if (androidx.compose.foundation.isSystemInDarkTheme()) Ios.colors.elevated else Ios.colors.card
+    // Weiße Karte, aktives Segment Teal gefüllt (wie im Board).
+    val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .background(Ios.colors.fill)
-            .padding(2.dp),
+            .softShadow(shape, Ios.colors.shadow)
+            .clip(shape)
+            .background(Ios.colors.card)
+            .padding(5.dp),
     ) {
         options.forEach { option ->
             val on = option == selected
             Text(
                 label(option),
-                style = MaterialTheme.typography.labelMedium,
-                color = Ios.colors.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (on) androidx.compose.ui.graphics.Color.White else Ios.colors.secondaryLabel,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (on) activeBg else androidx.compose.ui.graphics.Color.Transparent)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (on) Ios.colors.accent else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable { onSelect(option) }
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = 10.dp),
             )
         }
     }

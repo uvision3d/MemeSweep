@@ -186,7 +186,7 @@ fun CleanupTab(
  * [locked]: fest angehakt, nicht abwählbar (Kinder & Ausweise beim Schützen).
  */
 @Composable
-private fun CategoryPanel(
+fun CategoryPanel(
     title: String,
     emptyText: String,
     choices: List<Category>,
@@ -197,8 +197,9 @@ private fun CategoryPanel(
     checkColor: androidx.compose.ui.graphics.Color = Ios.colors.blue,
     locked: Set<Category> = emptySet(),
     footer: String? = null,
+    initiallyExpanded: Boolean = false,
 ) {
-    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     val active = choices.filter { it in selected }
     Column(Modifier.padding(top = 12.dp)) {
         InsetGroup {

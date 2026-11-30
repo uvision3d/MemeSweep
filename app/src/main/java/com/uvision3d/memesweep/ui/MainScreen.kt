@@ -84,7 +84,9 @@ fun MainScreen(vm: ScanViewModel) {
     }
 
     var tab by rememberSaveable { mutableStateOf(Tab.CLEANUP) }
-    var openCategory by rememberSaveable { mutableStateOf<Category?>(null) }
+    // Stöbern: mehrere Kategorien gleichzeitig anzeigen (als Namen gespeichert, übersteht Drehen/Tab-Wechsel).
+    var browseNames by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val browseCategories = remember(browseNames) { browseNames.mapNotNull { n -> Category.entries.firstOrNull { it.name == n } }.toSet() }
     var showFolders by rememberSaveable { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Candidate?>(null) }
     var confirmDelete by remember { mutableStateOf<List<Candidate>?>(null) }
@@ -121,14 +123,13 @@ fun MainScreen(vm: ScanViewModel) {
         if (update !is UpdateState.Downloading) vm.checkForUpdate(manual = false)
     }
 
-    if (openCategory != null) BackHandler { openCategory = null }
-    else if (showFolders) BackHandler { showFolders = false }
+    if (showFolders) BackHandler { showFolders = false }
     else if (tab != Tab.CLEANUP) BackHandler { tab = Tab.CLEANUP }
 
     Scaffold(
         containerColor = Ios.colors.background,
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { TabBar(tab) { new -> tab = new; openCategory = null; showFolders = false } },
+        bottomBar = { TabBar(tab) { new -> tab = new; showFolders = false } },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             when (tab) {
@@ -160,26 +161,21 @@ fun MainScreen(vm: ScanViewModel) {
                     hiddenProtected = hiddenProtected,
                     onToggleProtect = vm::setProtectCategory,
                 )
-                Tab.BROWSE -> {
-                    val cat = openCategory
-                    if (cat == null) {
-                        BrowseTab(counts) { openCategory = it }
-                    } else {
-                        val list = remember(candidates, cat) { candidates.filter { it.category == cat } }
-                        CategoryScreen(
-                            category = cat,
-                            candidates = list,
-                            selected = selected,
-                            onBack = { openCategory = null },
-                            onToggle = vm::toggle,
-                            onSelectAll = { vm.selectAll(list, it) },
-                            onPreview = { preview = it },
-                            onKeepSelected = { keepOrRelease(list) },
-                            keepLabel = keepLabelFor(list),
-                            onDeleteSelected = { confirmDelete = list },
-                        )
-                    }
-                }
+                Tab.BROWSE -> BrowseTab(
+                    candidates = candidates,
+                    counts = counts,
+                    shownCategories = browseCategories,
+                    onToggleCategory = { cat, on ->
+                        browseNames = if (on) browseNames + cat.name else browseNames - cat.name
+                    },
+                    selected = selected,
+                    onToggle = vm::toggle,
+                    onSelectAll = { list, on -> vm.selectAll(list, on) },
+                    onPreview = { preview = it },
+                    onKeepSelected = { keepOrRelease(it) },
+                    onDeleteSelected = { confirmDelete = it },
+                    keepLabelFor = { keepLabelFor(it) },
+                )
                 Tab.TRAIN -> TrainTab(
                     queue = queue,
                     stats = stats,

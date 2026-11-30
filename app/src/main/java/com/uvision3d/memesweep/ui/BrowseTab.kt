@@ -80,7 +80,6 @@ fun CategoryScreen(
     onKeepSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
 ) {
-    var selecting by rememberSaveable { mutableStateOf(false) }
     val sel = remember(candidates, selected) { candidates.filter { it.selKey in selected } }
     val allSelected = candidates.isNotEmpty() && sel.size == candidates.size
 
@@ -91,15 +90,15 @@ fun CategoryScreen(
                 backLabel = "Stöbern",
                 onBack = onBack,
             ) {
-                TextAction(if (selecting) "Fertig" else "Auswählen", enabled = candidates.isNotEmpty()) {
-                    if (selecting) onSelectAll(false)
-                    selecting = !selecting
+                TextAction(if (allSelected) "Keine" else "Alle", enabled = candidates.isNotEmpty()) {
+                    onSelectAll(!allSelected)
                 }
             }
+            // Tippen = auswählen, lang drücken = Vorschau (wie in "Aufräumen").
             PhotoGrid(
                 candidates = candidates,
                 selected = selected,
-                selectionMode = selecting,
+                selectionMode = true,
                 onToggle = onToggle,
                 onPreview = onPreview,
                 emptyText = "Keine Bilder in dieser Kategorie ✨",
@@ -109,26 +108,21 @@ fun CategoryScreen(
                             Text(category.subtitle, style = MaterialTheme.typography.bodyMedium, color = Ios.colors.secondaryLabel)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                if (selecting) "Tippe Bilder zum Auswählen an." else "Tippen = Vorschau · „Auswählen“ zum Löschen",
+                                "Tippen = auswählen · lang drücken = Vorschau",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Ios.colors.tertiaryLabel,
                             )
-                            if (selecting) {
-                                TextAction(if (allSelected) "Keine" else "Alle auswählen") { onSelectAll(!allSelected) }
-                            }
                         }
                     }
                 },
             )
         }
-        if (selecting) {
-            SelectionBar(
-                count = sel.size,
-                bytes = sel.sumOf { it.item.sizeBytes },
-                onKeep = onKeepSelected,
-                onDelete = onDeleteSelected,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        SelectionBar(
+            count = sel.size,
+            bytes = sel.sumOf { it.item.sizeBytes },
+            onKeep = onKeepSelected,
+            onDelete = onDeleteSelected,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.uvision3d.memesweep.data.Candidate
@@ -195,7 +198,10 @@ fun SelectionBar(
     }
 }
 
-/** Vorschau als Sheet von unten: großes Bild, Infos, Begründung als Liste, Aktionen. */
+/**
+ * Vorschau als Sheet von unten – alles auf einen Blick, ohne Scrollen:
+ * Das Bild bekommt den Platz, der übrig bleibt; Score, Begründung, Infos und Aktionen stehen kompakt darunter.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotoSheet(
@@ -213,62 +219,84 @@ fun PhotoSheet(
         containerColor = Ios.colors.background,
         contentColor = Ios.colors.label,
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxHeight(0.9f)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp),
+        ) {
+            // Bild: nimmt den restlichen Platz ein (schrumpft statt zu scrollen).
             AsyncImage(
                 model = item.uri,
                 contentDescription = item.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
+                    .weight(1f)
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
                     .clip(RoundedCornerShape(14.dp)),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
-            cand.score?.takeIf { it > 0f }?.let { s ->
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Score + Kurzinfo in einer Zeile
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                cand.score?.takeIf { it > 0f }?.let { s ->
                     Text(
                         "${(s * 100).toInt()} %",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = if (s >= 0.8f) Ios.colors.red else if (s >= 0.5f) Ios.colors.orange else Ios.colors.green,
                     )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "  unnütz",
-                        style = MaterialTheme.typography.bodyLarge,
+                        item.relativePath.trimEnd('/').substringAfterLast('/').ifEmpty { item.name },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Ios.colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        Formatter.formatShortFileSize(context, item.sizeBytes) + " · " +
+                            DateFormat.getDateInstance().format(Date(item.timestampMs)),
+                        style = MaterialTheme.typography.bodySmall,
                         color = Ios.colors.secondaryLabel,
                     )
                 }
             }
 
-            SectionHeader("Warum?")
-            InsetGroup {
-                cand.reasons.forEachIndexed { i, r ->
-                    if (i > 0) RowDivider()
-                    GroupRow(title = r)
+            // Begründung kompakt (höchstens 4 Zeilen)
+            Column(
+                Modifier
+                    .padding(top = 10.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Ios.colors.card)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                cand.reasons.take(4).forEach { r ->
+                    Text(
+                        r,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ios.colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
                 }
             }
 
-            SectionHeader("Details")
-            InsetGroup {
-                GroupRow(title = "Datei", value = item.name.take(22))
-                RowDivider()
-                GroupRow(title = "Größe", value = Formatter.formatShortFileSize(context, item.sizeBytes))
-                RowDivider()
-                GroupRow(title = "Datum", value = DateFormat.getDateInstance().format(Date(item.timestampMs)))
-                RowDivider()
-                GroupRow(title = "Ordner", subtitle = item.relativePath.trimEnd('/'))
-            }
-
-            Spacer(Modifier.height(20.dp))
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IosButton("💚 Behalten", color = Ios.colors.green, filled = false, modifier = Modifier.weight(1f), onClick = onKeep)
                 IosButton("🗑️ Unnütz", color = Ios.colors.red, filled = false, modifier = Modifier.weight(1f), onClick = onJunk)
             }
-            SectionFooter("„Behalten“ und „Unnütz“ trainieren die App mit – sie lernt deinen Geschmack.")
-            Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TextAction("Ordner „${item.relativePath.trimEnd('/').substringAfterLast('/')}“ ignorieren", onClick = onExcludeFolder)
+                TextAction(
+                    "📁 Ordner „${item.relativePath.trimEnd('/').substringAfterLast('/')}“ ignorieren",
+                    color = Ios.colors.secondaryLabel,
+                    onClick = onExcludeFolder,
+                )
             }
         }
     }

@@ -114,7 +114,7 @@ fun CleanupTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${junk.size} Bilder · nach Score sortiert",
+                            "${junk.size} Bilder · Tippen = auswählen · lang = Vorschau",
                             style = MaterialTheme.typography.bodySmall,
                             color = Ios.colors.secondaryLabel,
                             modifier = Modifier.weight(1f),

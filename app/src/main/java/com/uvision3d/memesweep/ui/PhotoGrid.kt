@@ -66,6 +66,8 @@ fun PhotoGrid(
     modifier: Modifier = Modifier,
     emptyText: String = "Keine Bilder ✨",
     header: LazyGridScope.() -> Unit = {},
+    /** Optional: Abschnitt eines Bildes. Wechselt er, kommt ein deutlicher Trenner über volle Breite. */
+    section: ((Candidate) -> GridSection?)? = null,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(118.dp),
@@ -86,13 +88,58 @@ fun PhotoGrid(
                 )
             }
         }
-        items(candidates, key = { it.item.id }) { cand ->
-            PhotoTile(
-                cand = cand,
-                selectionMode = selectionMode,
-                isSelected = cand.selKey in selected,
-                onClick = { if (selectionMode) onToggle(cand) else onPreview(cand) },
-                onLongClick = { onPreview(cand) },
+        // Aufeinanderfolgende Bilder mit gleichem Abschnitt bilden einen Block; zwischen Blöcken ein Trenner.
+        val blocks: List<Pair<GridSection?, List<Candidate>>> = if (section == null) listOf(null to candidates)
+        else buildList<Pair<GridSection?, List<Candidate>>> {
+            var cur: GridSection? = null
+            var acc = ArrayList<Candidate>()
+            candidates.forEachIndexed { i, c ->
+                val sec = section(c)
+                if (i > 0 && sec != cur) { add(cur to acc); acc = ArrayList() }
+                cur = sec
+                acc += c
+            }
+            if (acc.isNotEmpty()) add(cur to acc)
+        }
+        blocks.forEachIndexed { idx, (sec, list) ->
+            if (sec != null) {
+                // Index im Schlüssel: falls ein Abschnitt (selten) zweimal vorkommt, bleiben Schlüssel eindeutig.
+                fullItem("section-${sec.key}-$idx") { SectionDivider(sec, list.size) }
+            }
+            items(list, key = { it.item.id }) { cand ->
+                PhotoTile(
+                    cand = cand,
+                    selectionMode = selectionMode,
+                    isSelected = cand.selKey in selected,
+                    onClick = { if (selectionMode) onToggle(cand) else onPreview(cand) },
+                    onLongClick = { onPreview(cand) },
+                )
+            }
+        }
+    }
+}
+
+/** Abschnitt im Raster, z. B. "Geschützt" oder "Keep" am Ende der Trash-Liste. */
+data class GridSection(val key: String, val emoji: String, val title: String, val text: String)
+
+/** Deutlicher Trenner: großer Abstand, Linie, Karte mit Titel und Erklärung. */
+@Composable
+private fun SectionDivider(sec: GridSection, count: Int) {
+    Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 10.dp)) {
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(2.dp).clip(CircleShape).background(Ios.colors.separator))
+            Text(
+                "  ab hier: ${sec.title}  ",
+                style = MaterialTheme.typography.labelMedium,
+                color = Ios.colors.tertiaryLabel,
+            )
+            Box(Modifier.weight(1f).height(2.dp).clip(CircleShape).background(Ios.colors.separator))
+        }
+        InsetGroup(Modifier.padding(top = 12.dp)) {
+            GroupRow(
+                title = "${sec.title} · $count ${if (count == 1) "Bild" else "Bilder"}",
+                subtitle = sec.text,
+                emoji = sec.emoji,
             )
         }
     }

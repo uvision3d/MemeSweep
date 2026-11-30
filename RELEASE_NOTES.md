@@ -1,3 +1,6 @@
+**Neu in 0.13.3**
+- „Keep & Geschützte anzeigen“: Am Ende der Liste trennt jetzt ein **deutlicher Abschnitt** („ab hier: Geschützt“ / „ab hier: Keep“) mit Erklärung die eingeblendeten Bilder vom Trash
+
 **Neu in 0.13.2** – Gesichter mit Kontakten verknüpfen 📇
 - „Wer ist das?“ ist jetzt ein Sheet: oben weitere Gesichter der Gruppe zum Prüfen, dann **„Mit Kontakt verknüpfen“**
 - Jede Zuordnung (Kontakt, Name oder „gehört zu“) wird eine neue **Vorlage** – so erkennt Kash die Person immer besser. Bei jeder Person steht jetzt, wie viele Vorlagen sie hat

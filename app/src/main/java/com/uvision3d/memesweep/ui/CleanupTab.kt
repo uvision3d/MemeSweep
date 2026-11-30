@@ -92,6 +92,13 @@ fun CleanupTab(
             selectionMode = true,
             onToggle = onToggle,
             onPreview = onPreview,
+            section = { c ->
+                when {
+                    c.kept -> GridSection("kept", "💚", "Keep", "Hast du behalten. Tippen + „Freigeben“ holt sie zurück in die Trash-Liste.")
+                    c.importantReason != null -> GridSection("protected", "🛡️", "Geschützt", "Werden nie als Trash vorgeschlagen – z. B. Personen, Kinder, Ausweise.")
+                    else -> null
+                }
+            },
             emptyText = if (junkCategories.isEmpty()) "Wähle oben aus, was für dich Trash ist ☝️" else "Kein Trash gefunden ✨",
             header = {
                 fullItem("top") {

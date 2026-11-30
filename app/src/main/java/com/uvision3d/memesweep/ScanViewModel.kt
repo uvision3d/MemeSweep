@@ -154,6 +154,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     /** Bilder, bei denen die App am unsichersten ist – für den Trainings-Modus. */
     val trainingQueue: StateFlow<List<TrainCard>> = _trainingQueue.asStateFlow()
 
+    private val _trainCategories = MutableStateFlow<Set<Category>>(emptySet())
+    /** 🎯 Nur diese Kategorien trainieren (leer = alle Bilder). */
+    val trainCategories: StateFlow<Set<Category>> = _trainCategories.asStateFlow()
+
+    fun setTrainCategory(category: Category, on: Boolean) {
+        _trainCategories.value = if (on) _trainCategories.value + category else _trainCategories.value - category
+        _trainingQueue.value = buildTrainingQueue(_junkCategories.value, personal)
+    }
+
     private val _trainingStats = MutableStateFlow(TrainingStats(0, 0, false))
     val trainingStats: StateFlow<TrainingStats> = _trainingStats.asStateFlow()
 
@@ -500,6 +509,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private fun buildTrainingQueue(cats: Set<Category>, model: PersonalModel?): List<TrainCard> =
         scored.asSequence()
             .filter { it.embedding != null && it.item.id !in labels }
+            // 🎯 Gezielt trainieren: nur Bilder aus den gewählten Kategorien
+            .filter { s -> _trainCategories.value.isEmpty() || s.members.any { it.category in _trainCategories.value } }
             .map { s ->
                 val inCats = s.members.filter { it.category in cats && (it.score ?: 0f) > 0f }
                 val base = inCats.maxOfOrNull { it.score ?: 0f }
@@ -510,7 +521,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     else -> 0.45f // nicht in deinen Kategorien – ab und zu trotzdem fragen
                 }
                 // Für die Anzeige: Herkunft (Screenshots/Messenger/…) + Inhalt (Memes/Natur/…)
-                val shown = (s.members.filter { it.category.group == com.uvision3d.memesweep.data.Group.SOURCE } +
+                val shown = (s.members.filter { it.category in _trainCategories.value } +
+                    s.members.filter { it.category.group == com.uvision3d.memesweep.data.Group.SOURCE } +
                     s.members.filter { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT })
                     .map { it.category }.distinct().take(2)
                 val reason = when {

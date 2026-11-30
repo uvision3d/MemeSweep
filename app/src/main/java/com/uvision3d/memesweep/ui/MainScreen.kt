@@ -73,6 +73,7 @@ fun MainScreen(vm: ScanViewModel) {
     val protectCategories by vm.protectCategories.collectAsStateWithLifecycle()
     val hiddenProtected by vm.hiddenProtected.collectAsStateWithLifecycle()
     val persons by vm.persons.collectAsStateWithLifecycle()
+    val trainCategories by vm.trainCategories.collectAsStateWithLifecycle()
     val faceClusters by vm.faceClusters.collectAsStateWithLifecycle()
 
     // Sind nur behaltene Bilder ausgewählt, wird "Behalten" zu "Freigeben".
@@ -187,6 +188,9 @@ fun MainScreen(vm: ScanViewModel) {
                     stats = stats,
                     onLabel = { id, isJunk -> vm.label(id, isJunk) },
                     onApply = vm::applyTraining,
+                    trainCategories = trainCategories,
+                    counts = counts,
+                    onToggleTrainCategory = vm::setTrainCategory,
                 )
                 Tab.SETTINGS -> if (showFolders) {
                     FoldersScreen(folders, onBack = { showFolders = false }, onToggle = vm::setFolderExcluded)

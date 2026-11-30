@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -63,6 +66,9 @@ fun TrainTab(
     stats: TrainingStats,
     onLabel: (Long, Boolean) -> Unit,
     onApply: () -> Unit,
+    trainCategories: Set<com.uvision3d.memesweep.data.Category> = emptySet(),
+    counts: Map<com.uvision3d.memesweep.data.Category, Int> = emptyMap(),
+    onToggleTrainCategory: (com.uvision3d.memesweep.data.Category, Boolean) -> Unit = { _, _ -> },
 ) {
     var skipped by remember { mutableStateOf(setOf<Long>()) }
     var answeredNow by remember { mutableIntStateOf(0) }
@@ -78,6 +84,20 @@ fun TrainTab(
             }
         }
         PageIntro("Bring der App bei, was für dich unnütz ist: nach links wischen = unnütz, nach rechts = behalten. Ab 5× „Unnütz“ und 5× „Behalten“ lernt sie deinen Geschmack und findet mehr Passendes. „Anwenden“ übernimmt deine Antworten.")
+        // Begrenzte Höhe + eigenes Scrollen: aufgeklappt hat die Liste ~30 Kategorien.
+        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+        CategoryPanel(
+            title = "🎯 Trainieren für",
+            emptyText = "Alle Bilder – tippe, um gezielt Kategorien zu trainieren",
+            choices = com.uvision3d.memesweep.data.Category.entries.filter { !it.protect },
+            selected = trainCategories,
+            counts = counts,
+            onToggle = onToggleTrainCategory,
+            checkMark = "🎯",
+            footer = "Du bekommst nur Karten aus den angehakten Kategorien. Nichts angehakt = alle Bilder.",
+        )
+        }
+        Spacer(Modifier.height(8.dp))
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
                 if (stats.personalActive) "🗑️ ${stats.junk}× unnütz · 💚 ${stats.keep}× behalten · 🧠 dein Modell ist aktiv"
@@ -108,7 +128,8 @@ fun TrainTab(
         ) {
             if (cards.isEmpty()) {
                 Text(
-                    "Alles beantwortet 🎉\nTippe oben auf „Anwenden“.",
+                    if (trainCategories.isEmpty()) "Alles beantwortet 🎉\nTippe oben auf „Anwenden“."
+                    else "In diesen Kategorien ist alles beantwortet 🎉\nWähl oben andere oder tippe auf „Anwenden“.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Ios.colors.secondaryLabel,
                     textAlign = TextAlign.Center,

@@ -1,8 +1,5 @@
-**Neu in 0.12.0** – Personen schützen 👤🛡️
-- **Gesichtserkennung**: Die App findet Gesichter in deinen Fotos und gruppiert sie (alles offline auf dem Handy)
-- **„👤 Personen schützen“** (in „Aufräumen“ und in den Einstellungen): Gesichts-Gruppe antippen → Namen geben (z. B. „Ich“) → alle Fotos dieser Person sind geschützt
-- **Aus Kontakten**: Profilbild eines Kontakts als Vorlage – ähnliche Gesichter aus der Galerie werden gleich dazugelernt
-- Tippe auf eine Person, um zu prüfen, auf welchen Fotos sie erkannt wird; Regler „Gleiche Person ab“ in den Einstellungen
-- **Einmaliger Nach-Scan** nach dem Update, um die Gesichter zu finden
+**Neu in 0.12.1** – Personen aufräumen 👤
+- **„Bearbeiten“** oben rechts in „Personen“: Personen mit ⊖ entfernen (mit Sicherheitsabfrage) – Fotos und Kontakte bleiben unverändert
+- **Keine Doppelten mehr**: Bereits hinzugefügte Kontakte sind in der Kontaktliste mit „✓ bereits hinzugefügt“ markiert und lassen sich nicht nochmal antippen
 
-Enthält auch 0.11.1: Stöbern mit mehreren Kategorien gleichzeitig.
+Enthält auch 0.12.0: 👤 Personen per Gesichtserkennung schützen.

@@ -219,6 +219,8 @@ data class Person(
     /** Für das Avatar-Bild: Bild-URI + Gesichtsbox (relativ). */
     val coverUri: String?,
     val coverBox: RectF?,
+    /** Aus welchem Kontakt die Person stammt (verhindert doppeltes Hinzufügen). */
+    val contactId: Long? = null,
 ) {
     /** Höchste Ähnlichkeit dieses Gesichts mit der Person. */
     fun similarity(face: FloatArray): Float = embeddings.maxOfOrNull { Vec.dot(it, face) } ?: 0f
@@ -245,6 +247,7 @@ class PersonStore(context: Context) {
                 },
                 coverUri = o.optString("coverUri").ifEmpty { null },
                 coverBox = box?.let { RectF(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat(), it.getDouble(3).toFloat()) },
+                contactId = if (o.has("contactId")) o.getLong("contactId") else null,
             )
         }
     }
@@ -259,6 +262,7 @@ class PersonStore(context: Context) {
                     .put("protect", p.protect)
                     .put("embeddings", JSONArray().apply { p.embeddings.forEach { e -> put(JSONArray().apply { e.forEach { put(it.toDouble()) } }) } })
                     .put("coverUri", p.coverUri ?: "")
+                    .apply { p.contactId?.let { put("contactId", it) } }
                     .apply {
                         p.coverBox?.let { b -> put("coverBox", JSONArray(listOf(b.left, b.top, b.right, b.bottom).map { it.toDouble() })) }
                     },

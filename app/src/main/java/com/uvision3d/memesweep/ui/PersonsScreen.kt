@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -127,7 +128,11 @@ fun PersonsScreen(
     onNameCluster: (FaceCluster, String, String?) -> Unit,
     loadContacts: suspend () -> List<ContactInfo>,
     onAddContact: (ContactInfo) -> Unit,
+    onDeletePerson: (String) -> Unit = {},
+    isContactAdded: (ContactInfo) -> Boolean = { false },
 ) {
+    var editing by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<PersonInfo?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf<FaceCluster?>(null) }
@@ -144,7 +149,9 @@ fun PersonsScreen(
     }
 
     Column(Modifier.fillMaxSize().background(Ios.colors.background)) {
-        NavBar(title = "Personen", backLabel = backLabel, onBack = onBack)
+        NavBar(title = "Personen", backLabel = backLabel, onBack = onBack) {
+            TextAction(if (editing) "Fertig" else "Bearbeiten", enabled = persons.isNotEmpty() || editing) { editing = !editing }
+        }
         LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
             item {
                 SectionHeader("Deine Personen")
@@ -156,9 +163,19 @@ fun PersonsScreen(
                         if (i > 0) RowDivider(inset = 72)
                         val p = info.person
                         androidx.compose.foundation.layout.Row(
-                            Modifier.fillMaxWidth().clickable { onOpenPerson(p.id) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                            Modifier.fillMaxWidth()
+                                .clickable { if (editing) deleting = info else onOpenPerson(p.id) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            if (editing) {
+                                Box(
+                                    Modifier.size(24.dp).clip(CircleShape).background(Ios.colors.red)
+                                        .clickable { deleting = info },
+                                    contentAlignment = Alignment.Center,
+                                ) { Text("−", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium) }
+                                Spacer(Modifier.width(12.dp))
+                            }
                             FaceAvatar(p.coverUri, p.coverBox, 44.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -169,11 +186,18 @@ fun PersonsScreen(
                                     color = Ios.colors.secondaryLabel,
                                 )
                             }
-                            IosSwitch(p.protect) { onProtect(p.id, it) }
+                            if (editing) {
+                                TextAction("Entfernen", color = Ios.colors.red) { deleting = info }
+                            } else {
+                                IosSwitch(p.protect) { onProtect(p.id, it) }
+                            }
                         }
                     }
                 }
-                SectionFooter("Tippe auf eine Person, um zu prüfen, auf welchen Fotos sie erkannt wird.")
+                SectionFooter(
+                    if (editing) "Entfernen löscht nur die Person aus MemeSweep – deine Fotos und Kontakte bleiben."
+                    else "Tippe auf eine Person, um zu prüfen, auf welchen Fotos sie erkannt wird. Entfernen: „Bearbeiten“ oben rechts.",
+                )
             }
             item {
                 Spacer(Modifier.height(12.dp))
@@ -213,6 +237,24 @@ fun PersonsScreen(
                 }
             }
         }
+    }
+
+    deleting?.let { info ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            containerColor = Ios.colors.elevated,
+            titleContentColor = Ios.colors.label,
+            textContentColor = Ios.colors.secondaryLabel,
+            icon = { FaceAvatar(info.person.coverUri, info.person.coverBox, 64.dp) },
+            title = { Text("${info.person.name} entfernen?") },
+            text = { Text("Fotos von ${info.person.name} sind dann nicht mehr geschützt. Deine Fotos und Kontakte bleiben unverändert.") },
+            confirmButton = {
+                TextButton(onClick = { onDeletePerson(info.person.id); deleting = null }) {
+                    Text("Entfernen", color = Ios.colors.red, style = MaterialTheme.typography.titleMedium)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen", color = Ios.colors.blue) } },
+        )
     }
 
     naming?.let { cluster ->
@@ -271,13 +313,24 @@ fun PersonsScreen(
             }
             LazyColumn(Modifier.fillMaxWidth().height(520.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(list, key = { it.id }) { c ->
+                    val added = isContactAdded(c)
                     androidx.compose.foundation.layout.Row(
-                        Modifier.fillMaxWidth().clickable { onAddContact(c); contacts = null }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = !added) { onAddContact(c); contacts = null }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .then(if (added) Modifier.alpha(0.45f) else Modifier),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FaceAvatar(c.photoUri.toString(), null, 40.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            c.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (added) Text("✓ bereits hinzugefügt", style = MaterialTheme.typography.bodySmall, color = Ios.colors.secondaryLabel)
                     }
                 }
             }

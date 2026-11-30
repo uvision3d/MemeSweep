@@ -746,7 +746,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
      * Person aus einem Kontaktbild: Gesicht darin finden, Fingerabdruck als Vorlage nehmen –
      * und sehr ähnliche Gesichter aus der Galerie gleich dazunehmen (macht die Erkennung robuster).
      */
+    /** Ist der Kontakt schon als Person angelegt? (über Kontakt-ID, bei älteren Einträgen über den Namen) */
+    fun isContactAdded(contact: ContactInfo): Boolean =
+        _persons.value.any { it.person.contactId == contact.id || it.person.name.trim().equals(contact.name.trim(), ignoreCase = true) }
+
     fun addPersonFromContact(contact: ContactInfo) {
+        if (isContactAdded(contact)) {
+            _message.value = "${contact.name} ist schon in deiner Liste 👤"
+            return
+        }
         viewModelScope.launch {
             val app = getApplication<Application>()
             val face = withContext(Dispatchers.IO) {
@@ -773,6 +781,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 embeddings = (listOf(face.embedding) + similar).take(PersonStore.MAX_EMBEDDINGS),
                 coverUri = contact.photoUri.toString(),
                 coverBox = face.box,
+                contactId = contact.id,
             )
             savePersons(list)
             _message.value = "${contact.name} ist jetzt geschützt 🛡️ (${similar.size} passende Fotos dazugelernt)"

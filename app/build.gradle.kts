@@ -14,8 +14,8 @@ android {
         applicationId = "com.uvision3d.memesweep"
         minSdk = 31
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.11.1"
+        versionCode = 22
+        versionName = "0.12.0"
     }
 
     signingConfigs {
@@ -85,6 +85,8 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     // Texterkennung (Latein-Schrift, gebündelt, offline) – Memes haben fast immer Text
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Gesichter finden (gebündelt, offline) – für "Personen schützen"
+    implementation("com.google.mlkit:face-detection:16.1.7")
 
     // Hintergrund-Scan
     implementation("androidx.work:work-runtime-ktx:2.10.5")

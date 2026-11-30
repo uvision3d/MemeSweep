@@ -32,7 +32,8 @@ data class Analysis(
  */
 class ImageAnalyzer(private val context: Context) : AutoCloseable {
 
-    class Result(val analysis: Analysis, val embedding: FloatArray?)
+    /** [faces]: null = Gesichtssuche fehlgeschlagen (nicht speichern), leer = keine Gesichter. */
+    class Result(val analysis: Analysis, val embedding: FloatArray?, val faces: List<Face>? = null)
 
     private val clip = ClipModel(context)
     private val memeZeroShot = ZeroShot(context, "meme_prompts")
@@ -51,9 +52,10 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
     )
 
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val faceFinder = FaceFinder(context)
 
     suspend fun analyze(item: MediaItem): Result {
-        val bitmap = decode(item) ?: return Result(Analysis(null, null), null)
+        val bitmap = decode(item) ?: return Result(Analysis(null, null), null, emptyList())
         return try {
             val important = barcodeReason(bitmap)
             val embedding = try {
@@ -70,7 +72,7 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
             } else {
                 null
             }
-            Result(Analysis(important, score, text), embedding)
+            Result(Analysis(important, score, text), embedding, faceFinder.find(bitmap))
         } finally {
             bitmap.recycle()
         }
@@ -124,6 +126,7 @@ class ImageAnalyzer(private val context: Context) : AutoCloseable {
     override fun close() {
         scanner.close()
         textRecognizer.close()
+        faceFinder.close()
         clip.close()
     }
 

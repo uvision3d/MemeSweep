@@ -68,6 +68,8 @@ fun CleanupTab(
     protectCategories: Set<Category> = ProtectPrefs.ALWAYS,
     hiddenProtected: Int = 0,
     onToggleProtect: (Category, Boolean) -> Unit = { _, _ -> },
+    personsProtected: Int = 0,
+    onOpenPersons: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val sel = remember(junk, selected) { junk.filter { it.selKey in selected } }
@@ -123,6 +125,17 @@ fun CleanupTab(
                             footer = "Geschützte Bilder erscheinen nie als unnütz – auch wenn sie z. B. aus dem Messenger kommen. " +
                                 "Eine Kategorie ist entweder unnütz oder geschützt.",
                         )
+                        Column(Modifier.padding(top = 12.dp)) {
+                            InsetGroup {
+                                GroupRow(
+                                    title = "👤 Personen schützen",
+                                    subtitle = if (personsProtected == 0) "Dich oder bestimmte Leute per Gesichtserkennung"
+                                    else "$personsProtected ${if (personsProtected == 1) "Person" else "Personen"} geschützt",
+                                    chevron = true,
+                                    onClick = onOpenPersons,
+                                )
+                            }
+                        }
                     }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "preselect") {

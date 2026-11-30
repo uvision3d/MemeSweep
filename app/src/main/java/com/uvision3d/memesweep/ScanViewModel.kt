@@ -23,6 +23,11 @@ import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.MediaItem
 import com.uvision3d.memesweep.data.MediaScanner
 import com.uvision3d.memesweep.data.PersonalModel
+import com.uvision3d.memesweep.data.Face
+import com.uvision3d.memesweep.data.FaceFinder
+import com.uvision3d.memesweep.data.FaceStore
+import com.uvision3d.memesweep.data.Person
+import com.uvision3d.memesweep.data.PersonStore
 import com.uvision3d.memesweep.data.ProtectPrefs
 import com.uvision3d.memesweep.data.ScreenSize
 import com.uvision3d.memesweep.data.TrainingStore
@@ -79,7 +84,18 @@ private class Scored(
     val members: List<Candidate>,
     /** Schutz-Grund (QR-Code, Ausweis, Kind) → nie vorausgewählt. */
     val shield: String?,
+    /** Gefundene Gesichter (für "Personen schützen"). */
+    val faces: List<Face> = emptyList(),
 )
+
+/** Eine Gruppe ähnlicher Gesichter aus der Galerie – zum Benennen als Person. */
+data class FaceCluster(val id: Int, val members: List<Pair<MediaItem, Face>>)
+
+/** Eine Person + wie viele Fotos gerade erkannt werden. */
+data class PersonInfo(val person: Person, val photoCount: Int)
+
+/** Ein Kontakt mit Profilbild (für "Aus Kontakten hinzufügen"). */
+data class ContactInfo(val id: Long, val name: String, val photoUri: android.net.Uri)
 
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -95,6 +111,14 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val _protectCategories = MutableStateFlow(protectPrefs.categories())
     /** 🛡️ Was du schützen willst (inkl. immer: Kinder, Ausweise). */
     val protectCategories: StateFlow<Set<Category>> = _protectCategories.asStateFlow()
+
+    // 👤 Personen (Gesichtserkennung) – muss vor init stehen.
+    private val personStore = PersonStore(app)
+    private val _persons = MutableStateFlow(personStore.load().map { PersonInfo(it, 0) })
+    val persons: StateFlow<List<PersonInfo>> = _persons.asStateFlow()
+    private val _faceClusters = MutableStateFlow<List<FaceCluster>>(emptyList())
+    /** Unbenannte Gesichts-Gruppen aus der Galerie (größte zuerst). */
+    val faceClusters: StateFlow<List<FaceCluster>> = _faceClusters.asStateFlow()
 
     private val _hiddenProtected = MutableStateFlow(0)
     /** Wie viele Bilder gerade nur wegen des Schutzes nicht in der Unnütz-Liste stehen. */
@@ -306,6 +330,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 val excluded = exclusions.folders()
                 val cache = CheckCache(app)
                 val embeds = EmbeddingStore(app).loadAll()
+                val faceMap = FaceStore(app).loadAll()
                 val training = trainingStore.loadAll()
                 val tuning = tuningStore.snapshot()
                 val memeZS = memeZeroShot
@@ -345,7 +370,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                         if (s == null || c.importantReason != null) c
                         else c.copy(importantReason = s, reasons = c.reasons + "🛡️ $s")
                     }
-                    Scored(item, embOf[item.id], m, s)
+                    Scored(item, embOf[item.id], m, s, faceMap[EmbeddingStore.key(item)].orEmpty())
                 }
                 Rebuilt(all, scoredList, model, training.mapValues { it.value.junk }, kept)
             }
@@ -363,6 +388,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             // Zum Stöbern: alle Zugehörigkeiten, je Kategorie nach Sicherheit sortiert.
             _candidates.value = scored.flatMap { it.members }.sortedByDescending { it.score ?: 0f }
             computeJunk(resetSelection)
+            refreshPersons()
             updateFolders()
             if (_scanState.value !is ScanState.Scanning) _scanState.value = ScanState.Done(result.all.size)
         }
@@ -391,6 +417,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         // sonst hält es nach vielen Löschungen schnell alles für unnütz.
         val ownFindsAllowed = labels.count { !it.value } >= MIN_KEEP_FOR_OWN_FINDS
         val protectCats = _protectCategories.value
+        val protectedPersons = _persons.value.map { it.person }.filter { it.protect }
         var hiddenProtected = 0
         val out = ArrayList<Candidate>()
         for (s in scored) {
@@ -398,7 +425,13 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             val kept = isKept(s.item.id)
             val inCats = s.members.filter { it.category in cats && (it.score ?: 0f) > 0f }
             // 🛡️ Geschützte Kategorie (Personen, Natur … sowie immer Kinder & Ausweise) schlägt "unnütz".
-            val protectedBy = s.members.firstOrNull { it.category in protectCats }?.category
+            val protectedCat = s.members.firstOrNull { it.category in protectCats }?.category
+            // 👤 Geschützte Person auf dem Foto (Gesichtserkennung)
+            val protectedPerson = if (s.faces.isEmpty()) null else protectedPersons.firstOrNull { p ->
+                s.faces.any { p.similarity(it.embedding) >= t.faceThreshold }
+            }
+            val protectedBy: String? = protectedPerson?.let { "👤 ${it.name}" }
+                ?: protectedCat?.let { "${it.emoji} ${it.title}" }
             if (protectedBy != null && inCats.isNotEmpty()) hiddenProtected++
             if ((kept || protectedBy != null) && !_showKept.value) continue
             val label = labels[s.item.id]?.takeIf { it } // nur "unnütz" erzwingt den Score
@@ -414,7 +447,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             }
             val reasons = ArrayList<String>()
             if (kept) reasons += "💚 Von dir behalten – „Nicht mehr behalten“ holt es zurück"
-            protectedBy?.let { reasons += "🛡️ Geschützt: ${it.emoji} ${it.title}" }
+            protectedBy?.let { reasons += "🛡️ Geschützt: $it" }
             if (label == true) reasons += "✋ Von dir als unnütz markiert"
             for (c in inCats.sortedByDescending { it.score ?: 0f }) {
                 reasons += "${c.category.emoji} ${c.category.title}: ${c.reasons.firstOrNull().orEmpty()}"
@@ -434,7 +467,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 preselect = !kept && protectedBy == null && t.preselectEnabled && score >= t.junkPreselect &&
                     s.shield == null && (t.cameraPreselect || !camera),
                 kept = kept,
-            ).let { if (protectedBy != null && it.importantReason == null) it.copy(importantReason = protectedBy.title) else it }
+            ).let { if (protectedBy != null && it.importantReason == null) it.copy(importantReason = protectedBy) else it }
         }
         _hiddenProtected.value = hiddenProtected
         // Reihenfolge: normale Funde → geschützte (🛡️) → behaltene (💚), jeweils nach Score.
@@ -587,6 +620,163 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             importantReason = src.shield,
         )
         return listOf(first) + matches
+    }
+
+    // ---------- 👤 Personen ----------
+
+    private fun threshold() = tuningStore.snapshot().faceThreshold
+
+    /** Zähler pro Person und unbenannte Gesichts-Gruppen neu berechnen (im Hintergrund). */
+    private fun refreshPersons() {
+        viewModelScope.launch {
+            val current = personStore.load()
+            val thr = threshold()
+            val snapshot = scored
+            val (infos, clusters) = withContext(Dispatchers.Default) {
+                val infos = current.map { p ->
+                    PersonInfo(p, snapshot.count { s -> s.faces.any { p.similarity(it.embedding) >= thr } })
+                }
+                // Gesichter, die noch zu keiner Person gehören, in Gruppen sortieren.
+                val loose = snapshot.flatMap { s -> s.faces.map { s.item to it } }
+                    .filter { (_, f) -> current.none { it.similarity(f.embedding) >= thr } }
+                    .take(MAX_CLUSTER_FACES)
+                infos to clusterFaces(loose, maxOf(thr, CLUSTER_MIN))
+            }
+            _persons.value = infos
+            _faceClusters.value = clusters
+        }
+    }
+
+    /** Einfache Gruppierung: Gesichter mit Ähnlichkeit ≥ [thr] landen in derselben Gruppe. */
+    private fun clusterFaces(faces: List<Pair<MediaItem, Face>>, thr: Float): List<FaceCluster> {
+        val n = faces.size
+        val parent = IntArray(n) { it }
+        fun find(x: Int): Int { var r = x; while (parent[r] != r) r = parent[r]; parent[x] = r; return r }
+        for (i in 0 until n) for (j in i + 1 until n) {
+            if (Vec.dot(faces[i].second.embedding, faces[j].second.embedding) >= thr) parent[find(i)] = find(j)
+        }
+        return (0 until n).groupBy { find(it) }.values
+            .filter { it.size >= 2 }
+            .sortedByDescending { it.size }
+            .take(MAX_CLUSTERS)
+            .mapIndexed { idx, members ->
+                // Größte Gesichter zuerst (bestes Vorschaubild)
+                FaceCluster(idx, members.map { faces[it] }.sortedByDescending { it.second.box.width() * it.second.box.height() })
+            }
+    }
+
+    private fun savePersons(list: List<Person>) {
+        personStore.save(list)
+        _persons.value = list.map { p -> PersonInfo(p, _persons.value.firstOrNull { it.person.id == p.id }?.photoCount ?: 0) }
+        computeJunk(resetSelection = false)
+        refreshPersons()
+    }
+
+    /** Neue Person aus einer Gesichts-Gruppe (oder Gruppe zu einer vorhandenen Person hinzufügen). */
+    fun nameCluster(cluster: FaceCluster, name: String, existingId: String? = null) {
+        val embs = cluster.members.map { it.second.embedding }
+        val list = personStore.load().toMutableList()
+        val idx = list.indexOfFirst { it.id == existingId }
+        if (idx >= 0) {
+            val p = list[idx]
+            list[idx] = p.copy(embeddings = (p.embeddings + embs).takeLast(PersonStore.MAX_EMBEDDINGS))
+            _message.value = "${cluster.members.size} Fotos zu ${p.name} hinzugefügt 👤"
+        } else {
+            val (item, face) = cluster.members.first()
+            list += Person(
+                id = java.util.UUID.randomUUID().toString(),
+                name = name.trim().ifEmpty { "Person ${list.size + 1}" },
+                protect = true,
+                embeddings = embs.take(PersonStore.MAX_EMBEDDINGS),
+                coverUri = item.uri.toString(),
+                coverBox = face.box,
+            )
+            _message.value = "${name.trim()} ist jetzt geschützt 🛡️"
+        }
+        savePersons(list)
+    }
+
+    fun setPersonProtect(id: String, protect: Boolean) =
+        savePersons(personStore.load().map { if (it.id == id) it.copy(protect = protect) else it })
+
+    fun renamePerson(id: String, name: String) =
+        savePersons(personStore.load().map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it })
+
+    fun deletePerson(id: String) {
+        savePersons(personStore.load().filterNot { it.id == id })
+        _message.value = "Person entfernt"
+    }
+
+    /** Fotos, auf denen die Person erkannt wird – zum Prüfen der Erkennung. */
+    fun photosOf(id: String): List<Candidate> {
+        val p = _persons.value.firstOrNull { it.person.id == id }?.person ?: return emptyList()
+        val thr = threshold()
+        return scored.mapNotNull { s ->
+            val best = s.faces.maxOfOrNull { p.similarity(it.embedding) } ?: return@mapNotNull null
+            if (best < thr) return@mapNotNull null
+            val cat = s.members.firstOrNull { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT }?.category ?: Category.PEOPLE
+            Candidate(s.item, cat, listOf("👤 ${p.name}: ${(best * 100).roundToInt()} % ähnlich"), importantReason = if (p.protect) p.name else null, score = best)
+        }.sortedByDescending { it.score }
+    }
+
+    /** Kontakte mit Profilbild (braucht die Berechtigung READ_CONTACTS). */
+    suspend fun contactsWithPhotos(): List<ContactInfo> = withContext(Dispatchers.IO) {
+        val out = ArrayList<ContactInfo>()
+        val cr = getApplication<Application>().contentResolver
+        cr.query(
+            android.provider.ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(
+                android.provider.ContactsContract.Contacts._ID,
+                android.provider.ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                android.provider.ContactsContract.Contacts.PHOTO_URI,
+            ),
+            "${android.provider.ContactsContract.Contacts.PHOTO_URI} IS NOT NULL",
+            null,
+            "${android.provider.ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE NOCASE",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val uri = c.getString(2) ?: continue
+                out += ContactInfo(c.getLong(0), c.getString(1) ?: "?", android.net.Uri.parse(uri))
+            }
+        }
+        out
+    }
+
+    /**
+     * Person aus einem Kontaktbild: Gesicht darin finden, Fingerabdruck als Vorlage nehmen –
+     * und sehr ähnliche Gesichter aus der Galerie gleich dazunehmen (macht die Erkennung robuster).
+     */
+    fun addPersonFromContact(contact: ContactInfo) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val face = withContext(Dispatchers.IO) {
+                try {
+                    val bmp = android.graphics.ImageDecoder.decodeBitmap(
+                        android.graphics.ImageDecoder.createSource(app.contentResolver, contact.photoUri),
+                    ) { d, _, _ -> d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE }
+                    FaceFinder(app).use { it.find(bmp) }?.firstOrNull()
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (face == null) {
+                _message.value = "Im Profilbild von ${contact.name} wurde kein Gesicht gefunden 😕"
+                return@launch
+            }
+            val similar = scored.flatMap { s -> s.faces }
+                .filter { Vec.dot(it.embedding, face.embedding) >= CONTACT_BOOTSTRAP }
+                .map { it.embedding }
+            val list = personStore.load() + Person(
+                id = java.util.UUID.randomUUID().toString(),
+                name = contact.name,
+                protect = true,
+                embeddings = (listOf(face.embedding) + similar).take(PersonStore.MAX_EMBEDDINGS),
+                coverUri = contact.photoUri.toString(),
+                coverBox = face.box,
+            )
+            savePersons(list)
+            _message.value = "${contact.name} ist jetzt geschützt 🛡️ (${similar.size} passende Fotos dazugelernt)"
+        }
     }
 
     // ---------- Unnütz-Kategorien ----------
@@ -851,5 +1041,11 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         const val LARGE_BYTES = 6_000_000L
         const val MIN_KEEP_FOR_OWN_FINDS = 15
         const val MAX_SIMILAR = 300
+        /** Gesichter-Gruppen: etwas strenger als die Erkennung, damit Gruppen sauber bleiben. */
+        const val CLUSTER_MIN = 0.5f
+        const val MAX_CLUSTERS = 30
+        const val MAX_CLUSTER_FACES = 3000
+        /** Galerie-Gesichter, die beim Anlegen aus einem Kontakt sicher dazugenommen werden. */
+        const val CONTACT_BOOTSTRAP = 0.6f
     }
 }

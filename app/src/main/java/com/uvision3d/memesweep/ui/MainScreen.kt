@@ -72,6 +72,8 @@ fun MainScreen(vm: ScanViewModel) {
     val keptCount by vm.keptCount.collectAsStateWithLifecycle()
     val protectCategories by vm.protectCategories.collectAsStateWithLifecycle()
     val hiddenProtected by vm.hiddenProtected.collectAsStateWithLifecycle()
+    val persons by vm.persons.collectAsStateWithLifecycle()
+    val faceClusters by vm.faceClusters.collectAsStateWithLifecycle()
 
     // Sind nur behaltene Bilder ausgewählt, wird "Behalten" zu "Freigeben".
     fun onlyKeptSelected(list: List<Candidate>): Boolean {
@@ -91,6 +93,8 @@ fun MainScreen(vm: ScanViewModel) {
     var preview by remember { mutableStateOf<Candidate?>(null) }
     var confirmDelete by remember { mutableStateOf<List<Candidate>?>(null) }
     var similarSource by remember { mutableStateOf<Candidate?>(null) }
+    var personsOpen by rememberSaveable { mutableStateOf(false) }
+    var personPhotosId by rememberSaveable { mutableStateOf<String?>(null) }
     var similarLevel by rememberSaveable { mutableStateOf(Similarity.VERY) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -160,6 +164,8 @@ fun MainScreen(vm: ScanViewModel) {
                     protectCategories = protectCategories,
                     hiddenProtected = hiddenProtected,
                     onToggleProtect = vm::setProtectCategory,
+                    personsProtected = persons.count { it.person.protect },
+                    onOpenPersons = { personsOpen = true },
                 )
                 Tab.BROWSE -> BrowseTab(
                     candidates = candidates,
@@ -200,8 +206,49 @@ fun MainScreen(vm: ScanViewModel) {
                         onRescan = vm::scan,
                         onCheckUpdate = { vm.checkForUpdate(manual = true) },
                         onInstallUpdate = vm::installUpdate,
+                        personsCount = persons.size,
+                        onPersons = { personsOpen = true },
                     )
                 }
+            }
+        }
+    }
+
+    // 👤 Personen (über dem aktuellen Tab), darüber ggf. die Fotos einer Person.
+    if (personsOpen) {
+        BackHandler { personsOpen = false }
+        Box(Modifier.fillMaxSize()) {
+            PersonsScreen(
+                persons = persons,
+                clusters = faceClusters,
+                backLabel = if (tab == Tab.SETTINGS) "Einstellungen" else "Aufräumen",
+                onBack = { personsOpen = false },
+                onProtect = vm::setPersonProtect,
+                onOpenPerson = { personPhotosId = it },
+                onNameCluster = { c, name, existing -> vm.nameCluster(c, name, existing) },
+                loadContacts = { vm.contactsWithPhotos() },
+                onAddContact = vm::addPersonFromContact,
+            )
+        }
+    }
+    personPhotosId?.let { id ->
+        val info = persons.firstOrNull { it.person.id == id }
+        if (info == null) {
+            personPhotosId = null
+        } else {
+            val photos = remember(id, persons, candidates) { vm.photosOf(id) }
+            BackHandler { personPhotosId = null }
+            Box(Modifier.fillMaxSize()) {
+                PersonPhotosScreen(
+                    name = info.person.name,
+                    photos = photos,
+                    selected = selected,
+                    onBack = { personPhotosId = null },
+                    onToggle = vm::toggle,
+                    onPreview = { preview = it },
+                    onRename = { vm.renamePerson(id, it) },
+                    onDelete = { vm.deletePerson(id); personPhotosId = null },
+                )
             }
         }
     }

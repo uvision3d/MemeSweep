@@ -52,6 +52,8 @@ fun SettingsTab(
     onRescan: () -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    personsCount: Int = 0,
+    onPersons: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // Lokale Kopie: Regler bewegen sich flüssig, angewendet wird beim Loslassen.
@@ -108,8 +110,20 @@ fun SettingsTab(
         }
 
         item {
+            SectionHeader("Gesichtserkennung")
+            InsetGroup {
+                SliderRow("Gleiche Person ab", pct(t.faceThreshold), t.faceThreshold, 0.3f..0.8f,
+                    onChange = { t = t.copy(faceThreshold = it) }, onDone = { onTuning(t) })
+            }
+            SectionFooter("Höher = strenger (weniger falsche Treffer, aber manche Fotos werden nicht erkannt). Standard 45 %.")
+        }
+
+        item {
             SectionHeader("Galerie")
             InsetGroup {
+                GroupRow("Personen", emoji = "👤", emojiTint = Ios.colors.blue.copy(alpha = 0.2f),
+                    value = if (personsCount > 0) "$personsCount" else null, chevron = true, onClick = onPersons)
+                RowDivider(inset = 58)
                 GroupRow("Ordner ausschließen", emoji = "📁", emojiTint = Ios.colors.blue.copy(alpha = 0.2f),
                     value = if (excludedFolders > 0) "$excludedFolders" else null, chevron = true, onClick = onFolders)
                 RowDivider(inset = 58)

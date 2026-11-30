@@ -207,6 +207,7 @@ class TuningStore(context: Context) {
         personalWeight = prefs.getFloat("personal_weight", 0.5f),
         cameraPreselect = prefs.getBoolean("camera_preselect", false),
         preselectEnabled = prefs.getBoolean("preselect_enabled", true),
+        faceThreshold = prefs.getFloat("face_threshold", PersonStore.DEFAULT_THRESHOLD),
         memeShow = prefs.getFloat("meme_show", 0.5f),
         minTextChars = prefs.getInt("min_text", 12),
     )
@@ -217,6 +218,7 @@ class TuningStore(context: Context) {
         putFloat("personal_weight", t.personalWeight)
         putBoolean("camera_preselect", t.cameraPreselect)
         putBoolean("preselect_enabled", t.preselectEnabled)
+        putFloat("face_threshold", t.faceThreshold)
         putFloat("meme_show", t.memeShow)
         putInt("min_text", t.minTextChars)
     }
@@ -235,6 +237,8 @@ data class Tuning(
     val cameraPreselect: Boolean,
     /** Vorauswahl in "Aufräumen" überhaupt an? (Schalter direkt im Tab) */
     val preselectEnabled: Boolean = true,
+    /** Ab dieser Ähnlichkeit gilt ein Gesicht als eine deiner Personen. */
+    val faceThreshold: Float = PersonStore.DEFAULT_THRESHOLD,
     /** Ab hier zählt ein Bild als Meme. */
     val memeShow: Float,
     /** So viel Text braucht ein Meme, um als sicher zu gelten. */

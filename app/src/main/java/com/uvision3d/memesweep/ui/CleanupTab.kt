@@ -50,6 +50,8 @@ fun CleanupTab(
     onKeepSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
     onRescan: () -> Unit,
+    justUpdated: Boolean = false,
+    onDismissJustUpdated: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val sel = remember(junk, selected) { junk.filter { it.selKey in selected } }
@@ -72,6 +74,11 @@ fun CleanupTab(
                 item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
                     LargeTitle("Aufräumen") {
                         TextAction("↻", enabled = scanState !is ScanState.Scanning, onClick = onRescan)
+                    }
+                }
+                if (justUpdated) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "reenable") {
+                        Box(Modifier.padding(top = 12.dp)) { ReenableBlockerCard(installedVersion, onDismissJustUpdated) }
                     }
                 }
                 if (update !is UpdateState.None) {

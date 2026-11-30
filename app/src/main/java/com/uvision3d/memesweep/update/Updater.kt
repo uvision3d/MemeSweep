@@ -117,6 +117,45 @@ class Updater(private val context: Context) {
         fun clearLastError(context: Context) =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_ERROR).apply()
 
+        private const val KEY_LAUNCHED_FOR = "installer_launched_for"
+
+        /** Merken: Installer für [version] wurde geöffnet (für die Erinnerung nach dem Update). */
+        fun markInstallerLaunched(context: Context, version: String) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAUNCHED_FOR, version).apply()
+
+        /**
+         * true, wenn die App gerade über ihr eigenes Update auf [installed] aktualisiert wurde
+         * (einmalig – danach zurückgesetzt).
+         */
+        fun takeJustUpdated(context: Context, installed: String): Boolean {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val launchedFor = prefs.getString(KEY_LAUNCHED_FOR, null) ?: return false
+            if (launchedFor != installed) return false // Update noch nicht installiert
+            prefs.edit().remove(KEY_LAUNCHED_FOR).apply()
+            return true
+        }
+
+        /** Samsung-Geräte haben die "Automatische Sperre" (Auto Blocker), die Sideloading blockiert. */
+        val isSamsung: Boolean get() = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
+        /**
+         * Öffnet die Sicherheits-Einstellungen (dort liegt bei One UI die "Automatische Sperre").
+         * Eine öffentliche Direkt-Aktion für den Auto Blocker gibt es nicht – daher die allgemeine Seite.
+         */
+        fun openSecuritySettings(context: Context) {
+            val intents = listOf(
+                Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS),
+                Intent(android.provider.Settings.ACTION_SETTINGS),
+            )
+            for (i in intents) {
+                try {
+                    context.startActivity(i)
+                    return
+                } catch (_: Exception) {
+                }
+            }
+        }
+
         /** Liest und löscht den letzten Installationsfehler. */
         fun takeLastError(context: Context): String? {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

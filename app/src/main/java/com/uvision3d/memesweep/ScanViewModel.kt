@@ -239,6 +239,19 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun installLaunched() {
         _installIntent.value = null
+        (_update.value as? UpdateState.Ready)?.let {
+            Updater.markInstallerLaunched(getApplication(), it.release.version)
+        }
+    }
+
+    /** Nach einem Update übers Update-Menü: an die Samsung-Sperre erinnern (einmalig). */
+    private val _justUpdated = MutableStateFlow(
+        Updater.isSamsung && Updater.takeJustUpdated(app, Updater(app).installedVersion())
+    )
+    val justUpdated: StateFlow<Boolean> = _justUpdated.asStateFlow()
+
+    fun dismissJustUpdated() {
+        _justUpdated.value = false
     }
 
     fun installLaunchFailed(error: String) {

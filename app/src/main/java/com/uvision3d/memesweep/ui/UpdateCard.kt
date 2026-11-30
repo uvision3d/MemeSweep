@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.uvision3d.memesweep.UpdateState
+import com.uvision3d.memesweep.update.Updater
 
 /** Update-Hinweis als Karte (oben auf "Aufräumen" und in den Einstellungen). */
 @Composable
@@ -53,6 +54,7 @@ fun UpdateBanner(state: UpdateState, installed: String, onInstall: () -> Unit) {
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                AutoBlockerHint()
                 IosButton("Jetzt updaten", modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = onInstall)
             }
             is UpdateState.Downloading -> {
@@ -69,6 +71,7 @@ fun UpdateBanner(state: UpdateState, installed: String, onInstall: () -> Unit) {
             is UpdateState.Ready -> {
                 Title("📦 v${state.release.version} ist bereit")
                 Sub("Im Android-Dialog auf „Aktualisieren“ tippen. Kein Dialog gekommen? Nochmal tippen.")
+                AutoBlockerHint()
                 IosButton("Installieren", modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = onInstall)
                 Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
                     TextAction("Klappt nicht? Im Browser laden") { openBrowser() }
@@ -90,6 +93,7 @@ fun UpdateBanner(state: UpdateState, installed: String, onInstall: () -> Unit) {
             is UpdateState.Failed -> {
                 Title("⚠️ Update fehlgeschlagen")
                 Sub(state.error)
+                AutoBlockerHint()
                 if (state.release != null) {
                     IosButton("Nochmal versuchen", modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = onInstall)
                 }
@@ -98,6 +102,53 @@ fun UpdateBanner(state: UpdateState, installed: String, onInstall: () -> Unit) {
                 }
             }
             UpdateState.None -> Unit
+        }
+    }
+}
+
+/** Samsung: Die "Automatische Sperre" blockiert Updates außerhalb des Play Stores. */
+@Composable
+private fun AutoBlockerHint() {
+    if (!Updater.isSamsung) return
+    val context = LocalContext.current
+    Column(
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Ios.colors.orange.copy(alpha = 0.15f))
+            .padding(12.dp),
+    ) {
+        Text("🔒 Vorher „Automatische Sperre“ ausschalten", style = MaterialTheme.typography.labelLarge, color = Ios.colors.label)
+        Text(
+            "Einstellungen → Sicherheit und Datenschutz → Automatische Sperre. Nach dem Update erinnert dich die App ans Wiedereinschalten.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ios.colors.secondaryLabel,
+        )
+        TextAction("Sicherheits-Einstellungen öffnen", color = Ios.colors.orange) { Updater.openSecuritySettings(context) }
+    }
+}
+
+/** Nach einem Update: daran erinnern, die Samsung-Sperre wieder einzuschalten. */
+@Composable
+fun ReenableBlockerCard(installed: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Ios.colors.card)
+            .padding(16.dp),
+    ) {
+        Title("✅ Update auf v$installed installiert")
+        Sub("Denk dran, die „Automatische Sperre“ wieder einzuschalten – sie schützt dich vor fremden Apps.")
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IosButton("Später", filled = false, modifier = Modifier.weight(1f), onClick = onDismiss)
+            IosButton("Einschalten", color = Ios.colors.green, modifier = Modifier.weight(1f)) {
+                Updater.openSecuritySettings(context)
+                onDismiss()
+            }
         }
     }
 }

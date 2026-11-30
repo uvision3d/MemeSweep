@@ -1,9 +1,8 @@
-**Neu in 0.10.1** – Umentscheiden erlaubt ↩️
-- Neuer Schalter **„💚 Behaltene anzeigen“** in „Aufräumen“: behaltene Bilder erscheinen wieder (unten, mit 💚, nie vorausgewählt)
-- In der Vorschau: **„↩️ Nicht mehr behalten“** – das Bild zählt wieder ganz normal
-- Nur Behaltene ausgewählt? Dann heißt der Button **„Freigeben“** – viele auf einmal zurückholen
-- Behaltene Bilder sind in „Stöbern“ wieder sichtbar
-- Einstellungen: „Alle Behaltenen freigeben“
-- Kleinigkeit: „1 Bild“ statt „1 Bilder“
+**Neu in 0.11.0** – Kategorien schützen 🛡️
+- Neue aufklappbare Liste **„🛡️ Was möchtest du schützen?“** in „Aufräumen“: z. B. Personen, Natur, Tiere, Essen …
+- **Geschützt schlägt unnütz**: Ein Personenfoto aus WhatsApp verschwindet aus der Unnütz-Liste, auch wenn „Messenger“ angehakt ist
+- 👶 Kinder und 🪪 Ausweise sind immer geschützt – und stehen jetzt auch nicht mehr unten in der Liste
+- Eine Kategorie ist entweder unnütz oder geschützt – Anhaken auf der einen Seite nimmt sie von der anderen
+- Schalter heißt jetzt **„Behaltene & Geschützte anzeigen“** – zeigt, was gerade ausgeblendet ist
 
-Enthält auch 0.10.0: 🔍 Ähnliche Bilder aus jeder Vorschau.
+Enthält auch 0.10.x: 🔍 Ähnliche Bilder, Behaltene einblenden/freigeben.

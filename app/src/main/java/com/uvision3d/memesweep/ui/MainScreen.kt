@@ -70,6 +70,8 @@ fun MainScreen(vm: ScanViewModel) {
     val preselectEnabled by vm.preselectEnabled.collectAsStateWithLifecycle()
     val showKept by vm.showKept.collectAsStateWithLifecycle()
     val keptCount by vm.keptCount.collectAsStateWithLifecycle()
+    val protectCategories by vm.protectCategories.collectAsStateWithLifecycle()
+    val hiddenProtected by vm.hiddenProtected.collectAsStateWithLifecycle()
 
     // Sind nur behaltene Bilder ausgewählt, wird "Behalten" zu "Freigeben".
     fun onlyKeptSelected(list: List<Candidate>): Boolean {
@@ -154,6 +156,9 @@ fun MainScreen(vm: ScanViewModel) {
                     showKept = showKept,
                     keptCount = keptCount,
                     onShowKeptChange = vm::setShowKept,
+                    protectCategories = protectCategories,
+                    hiddenProtected = hiddenProtected,
+                    onToggleProtect = vm::setProtectCategory,
                 )
                 Tab.BROWSE -> {
                     val cat = openCategory

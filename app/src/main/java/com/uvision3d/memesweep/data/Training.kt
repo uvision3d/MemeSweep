@@ -171,6 +171,32 @@ class JunkPrefs(context: Context) {
     }
 }
 
+/**
+ * Welche Kategorien du schützen willst (z. B. Personen, Natur): Bilder darin erscheinen nie in
+ * der Unnütz-Liste – auch wenn sie zusätzlich in einer unnützen Kategorie stecken (z. B. Messenger).
+ * Kinder und Ausweise sind immer geschützt ([Category.protect]).
+ */
+class ProtectPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("protect", Context.MODE_PRIVATE)
+
+    fun categories(): Set<Category> =
+        (prefs.getStringSet(KEY, emptySet())!!
+            .mapNotNull { name -> Category.entries.firstOrNull { it.name == name } } +
+            ALWAYS).toSet()
+
+    fun set(categories: Set<Category>) = prefs.edit { putStringSet(KEY, categories.map { it.name }.toSet()) }
+
+    companion object {
+        private const val KEY = "categories"
+        val ALWAYS: Set<Category> = Category.entries.filter { it.protect }.toSet()
+
+        /** Kategorien, die man schützen kann: Inhalte (Memes und Fehlfotos ergeben keinen Sinn). */
+        val CHOOSABLE: List<Category> = Category.entries.filter {
+            it.group == Group.CONTENT && it != Category.MEME && it != Category.ACCIDENTAL
+        }
+    }
+}
+
 /** Feinjustierung – alles in der App einstellbar. */
 class TuningStore(context: Context) {
     private val prefs = context.getSharedPreferences("tuning_v2", Context.MODE_PRIVATE)

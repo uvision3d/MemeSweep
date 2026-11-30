@@ -23,6 +23,7 @@ import com.uvision3d.memesweep.data.KeepStore
 import com.uvision3d.memesweep.data.MediaItem
 import com.uvision3d.memesweep.data.MediaScanner
 import com.uvision3d.memesweep.data.PersonalModel
+import com.uvision3d.memesweep.data.ProtectPrefs
 import com.uvision3d.memesweep.data.ScreenSize
 import com.uvision3d.memesweep.data.TrainingStore
 import com.uvision3d.memesweep.data.Tuning
@@ -89,6 +90,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val trainingStore = TrainingStore(app)
     private val tuningStore = TuningStore(app)
     private val junkPrefs = JunkPrefs(app)
+    private val protectPrefs = ProtectPrefs(app)
+
+    private val _protectCategories = MutableStateFlow(protectPrefs.categories())
+    /** 🛡️ Was du schützen willst (inkl. immer: Kinder, Ausweise). */
+    val protectCategories: StateFlow<Set<Category>> = _protectCategories.asStateFlow()
+
+    private val _hiddenProtected = MutableStateFlow(0)
+    /** Wie viele Bilder gerade nur wegen des Schutzes nicht in der Unnütz-Liste stehen. */
+    val hiddenProtected: StateFlow<Int> = _hiddenProtected.asStateFlow()
     private val memeZeroShot by lazy { ZeroShot(app, "meme_prompts") }
     private val contentZeroShot by lazy { ZeroShot(app, "content_prompts") }
 
@@ -380,13 +390,18 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         // Eigene Funde (außerhalb deiner Kategorien) erst, wenn das Modell genug "Behalten" kennt –
         // sonst hält es nach vielen Löschungen schnell alles für unnütz.
         val ownFindsAllowed = labels.count { !it.value } >= MIN_KEEP_FOR_OWN_FINDS
+        val protectCats = _protectCategories.value
+        var hiddenProtected = 0
         val out = ArrayList<Candidate>()
         for (s in scored) {
             // Behaltene Bilder nur, wenn du sie einblendest – dann ohne Vorauswahl und ganz unten.
             val kept = isKept(s.item.id)
-            if (kept && !_showKept.value) continue
-            val label = labels[s.item.id]?.takeIf { it } // nur "unnütz" erzwingt den Score
             val inCats = s.members.filter { it.category in cats && (it.score ?: 0f) > 0f }
+            // 🛡️ Geschützte Kategorie (Personen, Natur … sowie immer Kinder & Ausweise) schlägt "unnütz".
+            val protectedBy = s.members.firstOrNull { it.category in protectCats }?.category
+            if (protectedBy != null && inCats.isNotEmpty()) hiddenProtected++
+            if ((kept || protectedBy != null) && !_showKept.value) continue
+            val label = labels[s.item.id]?.takeIf { it } // nur "unnütz" erzwingt den Score
             val base = inCats.maxByOrNull { it.score ?: 0f }
             val p = if (model != null && s.embedding != null) model.predict(s.embedding) else null
             val score = when {
@@ -399,6 +414,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             }
             val reasons = ArrayList<String>()
             if (kept) reasons += "💚 Von dir behalten – „Nicht mehr behalten“ holt es zurück"
+            protectedBy?.let { reasons += "🛡️ Geschützt: ${it.emoji} ${it.title}" }
             if (label == true) reasons += "✋ Von dir als unnütz markiert"
             for (c in inCats.sortedByDescending { it.score ?: 0f }) {
                 reasons += "${c.category.emoji} ${c.category.title}: ${c.reasons.firstOrNull().orEmpty()}"
@@ -415,11 +431,12 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 reasons = reasons,
                 importantReason = s.shield,
                 score = score,
-                preselect = !kept && t.preselectEnabled && score >= t.junkPreselect && s.shield == null &&
-                    (t.cameraPreselect || !camera),
+                preselect = !kept && protectedBy == null && t.preselectEnabled && score >= t.junkPreselect &&
+                    s.shield == null && (t.cameraPreselect || !camera),
                 kept = kept,
-            )
+            ).let { if (protectedBy != null && it.importantReason == null) it.copy(importantReason = protectedBy.title) else it }
         }
+        _hiddenProtected.value = hiddenProtected
         // Reihenfolge: normale Funde → geschützte (🛡️) → behaltene (💚), jeweils nach Score.
         out.sortWith(
             compareBy<Candidate> { it.kept }
@@ -584,10 +601,27 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         computeJunk(resetSelection = true)
     }
 
+    fun setProtectCategory(category: Category, on: Boolean) {
+        if (category in ProtectPrefs.ALWAYS) return // Kinder & Ausweise bleiben immer geschützt
+        val updated = if (on) _protectCategories.value + category else _protectCategories.value - category
+        _protectCategories.value = updated
+        protectPrefs.set(updated - ProtectPrefs.ALWAYS)
+        // Entweder unnütz oder geschützt – nicht beides.
+        if (on && category in _junkCategories.value) {
+            _junkCategories.value = _junkCategories.value - category
+            junkPrefs.set(_junkCategories.value)
+        }
+        computeJunk(resetSelection = false)
+    }
+
     fun setJunkCategory(category: Category, on: Boolean) {
         val updated = if (on) _junkCategories.value + category else _junkCategories.value - category
         _junkCategories.value = updated
         junkPrefs.set(updated)
+        if (on && category in _protectCategories.value && category !in ProtectPrefs.ALWAYS) {
+            _protectCategories.value = _protectCategories.value - category
+            protectPrefs.set(_protectCategories.value - ProtectPrefs.ALWAYS)
+        }
         computeJunk(resetSelection = false)
     }
 

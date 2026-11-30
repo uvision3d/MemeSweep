@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.uvision3d.memesweep.data.Group
+import com.uvision3d.memesweep.data.ProtectPrefs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,9 @@ fun CleanupTab(
     showKept: Boolean = false,
     keptCount: Int = 0,
     onShowKeptChange: (Boolean) -> Unit = {},
+    protectCategories: Set<Category> = ProtectPrefs.ALWAYS,
+    hiddenProtected: Int = 0,
+    onToggleProtect: (Category, Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val sel = remember(junk, selected) { junk.filter { it.selKey in selected } }
@@ -97,7 +101,29 @@ fun CleanupTab(
                     Hero(scanState, junk.size, junk.sumOf { it.item.sizeBytes }, sel.size, sel.sumOf { it.item.sizeBytes })
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "categories") {
-                    JunkCategoryPanel(junkCategories, counts, onToggleCategory)
+                    Column(Modifier.padding(top = 8.dp)) {
+                        CategoryPanel(
+                            title = "Was ist für dich unnütz?",
+                            emptyText = "Noch nichts ausgewählt – tippe zum Auswählen",
+                            choices = Category.entries.filter { !it.protect },
+                            selected = junkCategories,
+                            counts = counts,
+                            onToggle = onToggleCategory,
+                        )
+                        CategoryPanel(
+                            title = "🛡️ Was möchtest du schützen?",
+                            emptyText = "Nur Kinder & Ausweise",
+                            choices = ProtectPrefs.CHOOSABLE,
+                            selected = protectCategories,
+                            counts = counts,
+                            onToggle = onToggleProtect,
+                            checkMark = "🛡️",
+                            checkColor = Ios.colors.green,
+                            locked = ProtectPrefs.ALWAYS,
+                            footer = "Geschützte Bilder erscheinen nie als unnütz – auch wenn sie z. B. aus dem Messenger kommen. " +
+                                "Eine Kategorie ist entweder unnütz oder geschützt.",
+                        )
+                    }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "preselect") {
                     Column(Modifier.padding(top = 12.dp)) {
@@ -111,15 +137,15 @@ fun CleanupTab(
                             )
                             RowDivider(inset = 58)
                             GroupRow(
-                                title = "Behaltene anzeigen",
+                                title = "Behaltene & Geschützte anzeigen",
                                 subtitle = when {
-                                    keptCount == 0 -> "Du hast noch nichts behalten"
-                                    showKept -> "$keptCount behaltene unten in der Liste (💚)"
-                                    else -> "$keptCount ausgeblendet – zum Umentscheiden einblenden"
+                                    keptCount + hiddenProtected == 0 -> "Gerade ist nichts ausgeblendet"
+                                    showKept -> "Unten in der Liste (💚 behalten · 🛡️ geschützt)"
+                                    else -> "💚 $keptCount behalten · 🛡️ $hiddenProtected geschützt – zum Umentscheiden einblenden"
                                 },
                                 emoji = "💚",
                                 emojiTint = Ios.colors.green.copy(alpha = 0.2f),
-                                enabled = keptCount > 0 || showKept,
+                                enabled = keptCount + hiddenProtected > 0 || showKept,
                                 trailing = { IosSwitch(showKept, onShowKeptChange) },
                             )
                         }
@@ -155,23 +181,30 @@ fun CleanupTab(
 }
 
 /**
- * "Was ist für dich unnütz?" als aufklappbare iOS-Liste: zugeklappt eine Zusammenfassung,
- * aufgeklappt alle Kategorien untereinander, nach Gruppen, mit Häkchen zum An-/Abwählen.
+ * Aufklappbare iOS-Liste mit Häkchen: zugeklappt eine Zusammenfassung, aufgeklappt die Kategorien
+ * nach Gruppen. Genutzt für "Was ist für dich unnütz?" und "Was möchtest du schützen?".
+ * [locked]: fest angehakt, nicht abwählbar (Kinder & Ausweise beim Schützen).
  */
 @Composable
-private fun JunkCategoryPanel(
+private fun CategoryPanel(
+    title: String,
+    emptyText: String,
+    choices: List<Category>,
     selected: Set<Category>,
     counts: Map<Category, Int>,
     onToggle: (Category, Boolean) -> Unit,
+    checkMark: String = "✓",
+    checkColor: androidx.compose.ui.graphics.Color = Ios.colors.blue,
+    locked: Set<Category> = emptySet(),
+    footer: String? = null,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val active = Category.entries.filter { it in selected }
-    Column(Modifier.padding(top = 20.dp)) {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    val active = choices.filter { it in selected }
+    Column(Modifier.padding(top = 12.dp)) {
         InsetGroup {
             GroupRow(
-                title = "Was ist für dich unnütz?",
-                subtitle = if (active.isEmpty()) "Noch nichts ausgewählt – tippe zum Auswählen"
-                else active.joinToString(" · ") { "${it.emoji} ${it.title}" },
+                title = title,
+                subtitle = if (active.isEmpty()) emptyText else active.joinToString(" · ") { "${it.emoji} ${it.title}" },
                 trailing = {
                     Text(
                         if (expanded) "Fertig" else "Ändern",
@@ -185,29 +218,32 @@ private fun JunkCategoryPanel(
         AnimatedVisibility(visible = expanded) {
             Column {
                 for (group in Group.entries) {
-                    val cats = Category.entries.filter { it.group == group && !it.protect }
+                    val cats = choices.filter { it.group == group }
+                    if (cats.isEmpty()) continue
                     SectionHeader(group.title.substringAfter(' '))
                     InsetGroup {
                         cats.forEachIndexed { i, cat ->
                             if (i > 0) RowDivider(inset = 58)
                             val on = cat in selected
+                            val isLocked = cat in locked
+                            val n = counts[cat] ?: 0
                             GroupRow(
                                 title = cat.title,
-                                subtitle = (counts[cat] ?: 0).let { if (it == 1) "1 Bild" else "$it Bilder" },
+                                subtitle = (if (n == 1) "1 Bild" else "$n Bilder") + if (isLocked) " · immer geschützt" else "",
                                 emoji = cat.emoji,
-                                onClick = { onToggle(cat, !on) },
+                                onClick = if (isLocked) null else { { onToggle(cat, !on) } },
                                 trailing = {
                                     Text(
-                                        if (on) "✓" else "",
+                                        if (on) checkMark else "",
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = Ios.colors.blue,
+                                        color = checkColor,
                                     )
                                 },
                             )
                         }
                     }
                 }
-                SectionFooter("👶 Kinder und 🪪 Ausweise sind geschützt und können nicht als unnütz markiert werden.")
+                footer?.let { SectionFooter(it) }
             }
         }
     }

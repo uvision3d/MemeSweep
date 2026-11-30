@@ -210,6 +210,7 @@ fun PhotoSheet(
     onKeep: () -> Unit,
     onJunk: () -> Unit,
     onExcludeFolder: () -> Unit,
+    onSimilar: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val item = cand.item
@@ -290,6 +291,14 @@ fun PhotoSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IosButton("💚 Behalten", color = Ios.colors.green, filled = false, modifier = Modifier.weight(1f), onClick = onKeep)
                 IosButton("🗑️ Unnütz", color = Ios.colors.red, filled = false, modifier = Modifier.weight(1f), onClick = onJunk)
+            }
+            if (onSimilar != null) {
+                IosButton(
+                    "🔍 Ähnliche Bilder anzeigen",
+                    filled = false,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    onClick = onSimilar,
+                )
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TextAction(

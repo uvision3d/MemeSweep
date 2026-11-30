@@ -511,6 +511,45 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 
+    // ---------- Ähnliche Bilder ----------
+
+    /**
+     * Alle Bilder, die [source] ähnlich sehen – über die Fingerabdrücke, unabhängig von der Kategorie.
+     * Das Ausgangsbild steht vorne, danach absteigend nach Ähnlichkeit (Kosinus ≥ [minSimilarity]).
+     */
+    fun similarTo(source: Candidate, minSimilarity: Float): List<Candidate> {
+        val byId = scored.associateBy { it.item.id }
+        val srcEmb = byId[source.item.id]?.embedding ?: return emptyList()
+        fun categoryOf(s: Scored) = s.members.firstOrNull { it.category.group == com.uvision3d.memesweep.data.Group.CONTENT }?.category
+            ?: s.members.firstOrNull()?.category
+            ?: Category.OTHER
+        val matches = scored.asSequence()
+            .filter { it.item.id != source.item.id && it.embedding != null }
+            .map { it to Vec.dot(srcEmb, it.embedding!!) }
+            .filter { it.second >= minSimilarity }
+            .sortedByDescending { it.second }
+            .take(MAX_SIMILAR)
+            .map { (s, sim) ->
+                Candidate(
+                    item = s.item,
+                    category = categoryOf(s),
+                    reasons = listOf("🔍 ${(sim * 100).roundToInt()} % ähnlich wie das Ausgangsbild") +
+                        listOfNotNull(s.shield?.let { "🛡️ $it" }),
+                    importantReason = s.shield,
+                    score = sim,
+                )
+            }
+            .toList()
+        val src = byId.getValue(source.item.id)
+        val first = Candidate(
+            item = src.item,
+            category = categoryOf(src),
+            reasons = listOf("⭐ Ausgangsbild"),
+            importantReason = src.shield,
+        )
+        return listOf(first) + matches
+    }
+
     // ---------- Unnütz-Kategorien ----------
 
     private val _preselectEnabled = MutableStateFlow(tuningStore.snapshot().preselectEnabled)
@@ -722,5 +761,6 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         const val CHUNK_SIZE = 500
         const val LARGE_BYTES = 6_000_000L
         const val MIN_KEEP_FOR_OWN_FINDS = 15
+        const val MAX_SIMILAR = 300
     }
 }

@@ -74,6 +74,8 @@ fun MainScreen(vm: ScanViewModel) {
     var showFolders by rememberSaveable { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Candidate?>(null) }
     var confirmDelete by remember { mutableStateOf<List<Candidate>?>(null) }
+    var similarSource by remember { mutableStateOf<Candidate?>(null) }
+    var similarLevel by rememberSaveable { mutableStateOf(Similarity.VERY) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val counts = remember(candidates) { candidates.groupingBy { it.category }.eachCount() }
@@ -186,6 +188,26 @@ fun MainScreen(vm: ScanViewModel) {
         }
     }
 
+    // 🔍 "Ähnliche Bilder" liegt über dem aktuellen Tab (aus jeder Vorschau erreichbar).
+    similarSource?.let { source ->
+        val results = remember(source, similarLevel, candidates) { vm.similarTo(source, similarLevel.min) }
+        BackHandler { similarSource = null }
+        Box(Modifier.fillMaxSize()) {
+            SimilarScreen(
+                results = results,
+                level = similarLevel,
+                selected = selected,
+                onLevel = { similarLevel = it },
+                onBack = { similarSource = null },
+                onToggle = vm::toggle,
+                onSelectAll = { vm.selectAll(results, it) },
+                onPreview = { preview = it },
+                onKeepSelected = { vm.keepSelected(results) },
+                onDeleteSelected = { confirmDelete = results },
+            )
+        }
+    }
+
     preview?.let { cand ->
         PhotoSheet(
             cand = cand,
@@ -193,6 +215,7 @@ fun MainScreen(vm: ScanViewModel) {
             onKeep = { preview = null; vm.keep(listOf(cand.item.id)) },
             onJunk = { preview = null; vm.label(cand.item.id, junk = true, applyNow = true) },
             onExcludeFolder = { preview = null; vm.excludeFolderOf(cand) },
+            onSimilar = { preview = null; similarSource = cand },
         )
     }
 
